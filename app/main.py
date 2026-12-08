@@ -577,8 +577,8 @@ def set_key(body: KeyReq, u=Depends(current_user)):
     if not u["admin"]:
         raise HTTPException(403, "Nur der Verwalter darf den Schlüssel ändern.")
     key = re.sub(r"[^A-Za-z0-9_-]", "", body.key.replace("[200~", "").replace("[201~", ""))
-    if not key.startswith("sk-ant-api") or not 80 <= len(key) <= 250:
-        raise HTTPException(400, f"Das ist kein Claude-API-Schlüssel. Er muss mit sk-ant-api03- beginnen und gut 100 Zeichen haben (erkannt: {key[:12]}…, {len(key)} Zeichen).")
+    if not key.startswith("sk-ant-") or key.startswith("sk-ant-admin") or not 60 <= len(key) <= 300:
+        raise HTTPException(400, f"Das ist kein Claude-API-Schlüssel. Er beginnt mit sk-ant-usr- oder sk-ant-api03- und hat rund 100 Zeichen (erkannt: {key[:12]}…, {len(key)} Zeichen).")
     err = test_key(key)
     KEY_FILE.write_text(key)
     KEY_FILE.chmod(0o600)
