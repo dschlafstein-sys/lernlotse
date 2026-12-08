@@ -25,7 +25,7 @@ if [ -n "$neu" ]; then
   printf '\e[?2004l'   # Einfüge-Markierungen des Terminals abschalten
   echo "Den Schlüssel erstellst du auf console.anthropic.com → API Keys. Er beginnt mit sk-ant-api03- und ist gut 100 Zeichen lang."
   read -rsp "API-Schlüssel einfügen (Rechtsklick) und Enter, oder nur Enter für später: " nk; echo
-  nk=$(printf '%s' "$nk" | sed -e 's/\x1b\[[0-9;~]*[A-Za-z~]//g' -e 's/\[20[01]~//g' | tr -cd 'A-Za-z0-9_-')
+  nk=$(printf '%s' "$nk" | sed -e 's/\x1b\[[0-9;]*[~A-Za-z]//g' -e 's/\[20[01]~//g' | tr -cd 'A-Za-z0-9_-')
   if [[ "$nk" == sk-ant-api* ]] && [ ${#nk} -ge 80 ] && [ ${#nk} -le 250 ]; then
     setze ANTHROPIC_API_KEY "$nk"; echo "API-Schlüssel gespeichert (${#nk} Zeichen)."
   elif [ -n "$nk" ]; then echo "Das ist kein API-Schlüssel (muss mit sk-ant-api beginnen, ${#nk} Zeichen erkannt) – nicht gespeichert."; fi
