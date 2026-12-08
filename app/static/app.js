@@ -328,6 +328,7 @@ function kontoView() {
 <p>Angemeldet als <b>${esc(S.me.name)}</b>. KI-Aufrufe heute: ${S.me.used_today ?? 0} von ${S.me.limit ?? '–'}.</p>
 <form id="pwf" class="form"><h3 style="font-size:19px">Passwort ändern</h3><label>Altes Passwort<input type="password" name="old" autocomplete="current-password" required></label><label>Neues Passwort (mind. 8 Zeichen)<input type="password" name="new" autocomplete="new-password" minlength="8" required></label><button class="btn">Ändern</button></form>
 ${S.me.admin ? `<section class="sec"><h2>Familie</h2><table class="users">${others.map(u => `<tr><td><b>${esc(u.name)}</b>${u.admin ? ' <span class="chip">Verwalter</span>' : ''}</td><td style="text-align:right">${u.id === S.me.id ? '' : `<button class="btn" data-a="upw" data-id="${u.id}">Passwort setzen</button> <button class="btn danger" data-a="udel" data-id="${u.id}">${S.uDel === u.id ? 'Wirklich?' : 'Löschen'}</button>`}</td></tr>`).join('')}</table>
+<form id="kf" class="form" style="margin-top:16px"><h3 style="font-size:19px">Claude-API-Schlüssel</h3><p class="mut small" style="margin:0">Von console.anthropic.com → API Keys. Beginnt mit sk-ant-api03-.</p><label>Schlüssel<input type="password" name="key" autocomplete="off" required></label><button class="btn">Speichern und testen</button></form>
 <form id="nuf" class="form" style="margin-top:16px"><h3 style="font-size:19px">Familienmitglied hinzufügen</h3><div class="row2"><label>Name<input type="text" name="name" required autocapitalize="none"></label><label>Passwort (mind. 8)<input type="text" name="password" minlength="8" required></label></div><label class="check"><input type="checkbox" name="admin"> darf selbst Konten verwalten</label><button class="btn pri">Anlegen</button></form></section>` : ''}
 <div class="acts" style="margin-top:24px"><button class="btn danger" data-a="logout">Abmelden</button></div></div>`;
 }
@@ -416,6 +417,7 @@ document.addEventListener('submit', async e => {
     S.edit = null; save(t); render(); }
   else if (f.id === 'shf') { try { await save(t); await api('/api/topics/' + t.id + '/share', {method:'POST', json:{to:+f.to.value}}); flash('Kopie gesendet.'); } catch (err) { flash(err.message); } }
   else if (f.id === 'pwf') { try { await api('/api/password', {method:'POST', json:{old:f.old.value, new:f.new.value}}); flash('Passwort geändert.'); f.reset(); } catch (err) { flash(err.message); } }
+  else if (f.id === 'kf') { try { await api('/api/admin/key', {method:'POST', json:{key:f.key.value}}); f.reset(); flash('Schlüssel gespeichert – die KI funktioniert.'); await refreshMe(); render(); } catch (err) { flash(err.message); } }
   else if (f.id === 'nuf') { try { await api('/api/users', {method:'POST', json:{name:f.name.value, password:f.password.value, admin:f.admin.checked}}); await refreshMe(); flash('Konto angelegt.'); render(); } catch (err) { flash(err.message); } }
   else if (f.dataset.upw) { try { await api('/api/users/' + f.dataset.upw + '/password', {method:'POST', json:{password:f.pw.value}}); flash('Passwort gesetzt.'); render(); } catch (err) { flash(err.message); } }
 });

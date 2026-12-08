@@ -36,6 +36,9 @@ if not SECRET:
         kf.write_text(secrets.token_hex(32))
     SECRET = kf.read_text().strip()
 API_KEY = re.sub(r"[\s\"']", "", os.getenv("ANTHROPIC_API_KEY", ""))
+KEY_FILE = DATA / "anthropic_key"
+if KEY_FILE.exists() and KEY_FILE.read_text().strip():
+    API_KEY = KEY_FILE.read_text().strip()   # in der App gespeicherter Schlüssel hat Vorrang
 MODEL = os.getenv("MODEL", "claude-sonnet-5-5")
 MODEL_FAST = os.getenv("MODEL_FAST", "claude-haiku-5-5")
 FAKE_AI = os.getenv("FAKE_AI", "") == "1"  # nur für Tests ohne API-Schlüssel
@@ -546,6 +549,43 @@ def ki_check(u=Depends(current_user)):
     except Exception as e:
         info["fehler"] = f"{type(e).__name__}: {e}"[:300]
     return info
+
+
+class KeyReq(BaseModel):
+    key: str
+
+
+def test_key(key):
+    import httpx
+    r = httpx.post("https://api.anthropic.com/v1/messages", timeout=30,
+                   headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+                   json={"model": MODEL, "max_tokens": 5, "messages": [{"role": "user", "content": "Hi"}]})
+    if r.status_code == 200:
+        return None
+    try:
+        m = r.json().get("error", {}).get("message", "")
+    except Exception:
+        m = r.text[:200]
+    if "credit balance" in m.lower():
+        return "Schlüssel stimmt, aber das Guthaben ist leer – bitte unter console.anthropic.com → Billing aufladen."
+    return f"Claude lehnt den Schlüssel ab ({r.status_code}): {m or 'keine Begründung'}"
+
+
+@app.post("/api/admin/key")
+def set_key(body: KeyReq, u=Depends(current_user)):
+    global API_KEY, _client
+    if not u["admin"]:
+        raise HTTPException(403, "Nur der Verwalter darf den Schlüssel ändern.")
+    key = re.sub(r"[^A-Za-z0-9_-]", "", body.key.replace("[200~", "").replace("[201~", ""))
+    if not key.startswith("sk-ant-api") or not 80 <= len(key) <= 250:
+        raise HTTPException(400, f"Das ist kein Claude-API-Schlüssel. Er muss mit sk-ant-api03- beginnen und gut 100 Zeichen haben (erkannt: {key[:12]}…, {len(key)} Zeichen).")
+    err = test_key(key)
+    KEY_FILE.write_text(key)
+    KEY_FILE.chmod(0o600)
+    API_KEY, _client = key, None
+    if err:
+        raise HTTPException(400, "Gespeichert, aber: " + err)
+    return {"ok": True}
 
 
 class TutorReq(BaseModel):
