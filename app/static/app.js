@@ -6,7 +6,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const DAY = 864e5, MAXTXT = 400000;
 const S = {me:null, users:[], topics:[], cur:null, view:'home', tab:'lernen', busy:'', rev:{id:null,shown:false}, early:false,
   qz:null, chats:{}, tbusy:false, cflt:'all', edit:null, delArm:null, uDel:null, hl:null, podLine:-1, podPlaying:false,
-  el:null, pq:'', offline:false, installEvt:null, rate:1, scan:[], book:null, freeText:''};
+  el:null, pq:'', offline:false, installEvt:null, rate:1, scan:[], book:null, freeText:'', imports:[]};
 const app = $('#app');
 const today0 = () => { const d = new Date(); d.setHours(0,0,0,0); return d.getTime(); };
 const parseDate = s => { if (!s) return null; const p = String(s).split('-').map(Number); return new Date(p[0], p[1]-1, p[2]).getTime(); };
@@ -214,6 +214,11 @@ async function lookupIsbn(raw) {
   } catch (e) { S.book = null; flash(e.message); }
   if ($('#bookbox')) $('#bookbox').innerHTML = bookCard(S.book, false);
 }
+function importsView() {
+  const have = new Set(S.topics.map(t => t.importId).filter(Boolean)), list = S.imports.filter(x => !have.has(x.id));
+  if (!list.length) return '';
+  return `<section class="sec"><h2>Fertige Themen zum Übernehmen</h2><div class="grid">${list.map(x => `<div class="tcard" style="cursor:default"><span class="tname">${esc(x.name)}</span><span class="tmeta">${esc(x.desc || '')}</span><span class="tmeta">${(x.cards || []).length} Karten · ${(x.quiz || []).length} Quizfragen${x.sheet ? ' · Spickzettel' : ''}${x.pod ? ' · Podcast' : ''}</span><button class="btn pri" data-a="imp" data-id="${esc(x.id)}" style="margin-top:8px">In meine Themen übernehmen</button></div>`).join('')}</div></section>`;
+}
 function homeView() {
   const ts = S.topics;
   const install = standalone() ? '' : S.installEvt ? `<div class="hint">Lernlotse als App installieren? <button class="btn pri" data-a="install" style="margin-left:8px">Installieren</button></div>`
@@ -221,8 +226,8 @@ function homeView() {
     : `<div class="hint"><b>Als App aufs Handy:</b> Im Browser-Menü (⋮) „App installieren“ oder „Zum Startbildschirm hinzufügen“ wählen.</div>`;
   return busyBar() + `<section class="sec"><h2>Deine Themen</h2>${ts.length ? `<div class="grid">${ts.map(t => { const q = queue(t); return `<button class="tcard" data-a="open" data-id="${esc(t.id)}"><span class="tname">${esc(t.name)}</span><span class="tmeta">${t.cards.length} Karten · ${q.list.length} heute dran</span><span class="tex">${esc(examTxt(t))}</span></button>`; }).join('')}</div>`
   : '<p class="mut">Noch keine Themen. Lege unten dein erstes an – ein Skript als PDF, ein Foto deiner Notizen oder kopierter Text reicht.</p>'}
-<div class="tools"><button class="btn" data-a="pse">Periodensystem</button></div></section>
-<section class="sec"><h2>Neues Thema</h2><form id="newf" class="form">
+<div class="tools"><button class="btn" data-a="pse">Periodensystem</button><span class="btn filebtn">Thema aus Datei übernehmen<input type="file" id="topicfile" accept=".json,application/json"></span></div></section>
+${importsView()}<section class="sec"><h2>Neues Thema</h2><form id="newf" class="form">
 <label>Schulbuch <span class="mut small" style="font-weight:400">optional – ISBN eintippen oder Strichcode auf der Rückseite fotografieren</span>
 <div class="inrow isbnrow"><input type="text" id="isbn" inputmode="numeric" placeholder="978-3-…" autocomplete="off" style="flex:1"><button type="button" class="btn" data-a="isbn">Suchen</button><span class="btn filebtn">Strichcode<input type="file" id="isbncam" accept="image/*" capture="environment"></span></div></label>
 <div id="bookbox">${bookCard(S.book, false)}</div>
@@ -341,6 +346,10 @@ document.addEventListener('click', e => {
   if (a === 'isbn') lookupIsbn($('#isbn').value);
   else if (a === 'scandel') { const p = S.scan.splice(+b.dataset.i, 1)[0]; if (p) URL.revokeObjectURL(p.url); refreshScan(); }
   else if (a === 'freetext') { b.disabled = true; api('/api/isbn/' + S.book.isbn + '/fulltext', {method:'POST'}).then(r => { S.freeText = r.text; b.textContent = 'Volltext übernommen ✓'; flash('Volltext wird beim Anlegen als Material verwendet.'); }).catch(e => { b.disabled = false; flash(e.message); }); }
+  else if (a === 'imp') { const x = S.imports.find(i => i.id === b.dataset.id); if (!x) return;
+    const nt = JSON.parse(JSON.stringify(x)); nt.importId = x.id; nt.id = 't-' + Date.now().toString(36) + rid().slice(0,4); nt.created = Date.now(); nt.gen = (nt.chunks || []).length; nt.exam = nt.exam || ''; delete nt.desc;
+    nt.cards = (nt.cards || []).map(c => ({id:rid(), q:c.q, a:c.a, src:c.src, quote:c.quote, ok:!!c.ok})); nt.quiz = nt.quiz || [];
+    S.topics.unshift(nt); save(nt); S.cur = nt.id; S.view = 'topic'; S.tab = 'plan'; S.rev = {id:null, shown:false}; render(); scrollTo(0,0); flash('Übernommen. Trag jetzt deinen Prüfungstermin ein.'); }
   else if (a === 'open') { S.cur = b.dataset.id; S.view = 'topic'; S.tab = 'lernen'; S.early = false; S.rev = {id:null, shown:false}; S.edit = null; S.delArm = null; S.hl = null; S.climit = 200; render(); scrollTo(0,0); }
   else if (a === 'home') { podStop(); clearScan(); S.cur = null; S.view = 'home'; render(); scrollTo(0,0); }
   else if (a === 'konto') { podStop(); S.cur = null; S.view = 'konto'; S.uDel = null; refreshMe().then(render); render(); }
@@ -378,6 +387,11 @@ document.addEventListener('click', e => {
   else if (a === 'upw') { const id = +b.dataset.id, row = b.closest('td'); row.innerHTML = `<form class="inrow" data-upw="${id}"><input type="text" name="pw" minlength="8" placeholder="Neues Passwort" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px"><button class="btn pri">OK</button></form>`; row.querySelector('input').focus(); }
 });
 document.addEventListener('change', async e => {
+  if (e.target.id === 'topicfile') { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try { const x = JSON.parse(await f.text()); if (!x || !Array.isArray(x.chunks) || !Array.isArray(x.cards)) throw new Error();
+      if (!S.imports.find(i => i.id === x.id)) S.imports.push(x); render();
+      const b = document.querySelector('[data-a=imp][data-id="' + CSS.escape(x.id) + '"]'); if (b) b.click(); else flash('Dieses Thema ist schon übernommen.'); }
+    catch (err) { flash('Die Datei ist kein Lernlotse-Thema.'); } return; }
   if (e.target.id === 'scancam') { for (const f of e.target.files) { const blob = await shrinkImg(f); S.scan.push({blob, url:URL.createObjectURL(blob)}); } e.target.value = ''; refreshScan(); return; }
   if (e.target.id === 'isbncam') { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const box = $('#bookbox'); if (box) box.innerHTML = '<p class="mut small">Strichcode wird gelesen …</p>';
     const fd = new FormData(); fd.append('file', await shrinkImg(f), 'barcode.jpg');
@@ -451,7 +465,7 @@ async function boot() {
   try { localStorage.setItem('lk-me', JSON.stringify(S.me)); } catch (e) {}
   S.view = 'home'; render();
   try { S.users = await api('/api/users'); } catch (e) {}
-  await loadTopics(); render();
+  await loadTopics(); try { S.imports = await api('/api/imports'); } catch (e) {} render();
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 boot();

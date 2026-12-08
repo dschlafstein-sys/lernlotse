@@ -840,6 +840,20 @@ def fake_answer(prompt, images):
 
 
 # ---------------------------------------------------------------- Auslieferung
+IMPORTS = DATA / "imports"  # private Themen-Dateien nur auf dem Server, nicht im Repo
+
+
+@app.get("/api/imports")
+def list_imports(u=Depends(current_user)):
+    out = []
+    for f in sorted(IMPORTS.glob("*.json")):
+        try:
+            out.append(json.loads(f.read_text(encoding="utf-8")))
+        except Exception:
+            pass
+    return out
+
+
 @app.get("/healthz")
 def health():
     return {"ok": True}

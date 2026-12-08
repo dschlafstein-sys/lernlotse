@@ -24,7 +24,7 @@ if [[ "$K" != sk-ant-* ]]; then
   elif [ -n "$nk" ]; then echo "Das sieht nicht wie ein Claude-Schlüssel aus – nicht gespeichert."; fi
 fi
 
-docker compose up -d >/dev/null 2>&1 && echo "Neu gestartet."
+echo "Wird aktualisiert und neu gestartet ..."; docker compose up -d --build >/dev/null 2>&1 && echo "Neu gestartet."
 echo
 echo "Domain jetzt: $(wert DOMAIN)"
 IP=$(curl -fsS4 https://api.ipify.org 2>/dev/null || true)
