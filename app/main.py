@@ -334,11 +334,22 @@ def client():
 
 def ai_error(e):
     name = type(e).__name__
+    msg = str(getattr(e, "message", "") or e)
+    print(f"[KI-Fehler] {name}: {msg[:500]}", flush=True)
+    low = msg.lower()
+    if "credit balance" in low or "billing" in low:
+        return HTTPException(402, "Das Claude-Guthaben ist aufgebraucht. Bitte unter console.anthropic.com → Billing Guthaben aufladen.")
     if "RateLimit" in name:
         return HTTPException(429, "Die KI ist gerade ausgelastet. Bitte eine Minute warten.")
-    if "Authentication" in name or "Permission" in name:
-        return HTTPException(503, "Der Claude-API-Schlüssel wird nicht akzeptiert.")
-    return HTTPException(502, "Die KI hat nicht geantwortet. Bitte noch einmal versuchen.")
+    if "Authentication" in name or "invalid x-api-key" in low:
+        return HTTPException(503, "Der Claude-API-Schlüssel wird nicht akzeptiert. Bitte prüfen, ob er vollständig eingefügt wurde.")
+    if "Permission" in name:
+        return HTTPException(503, "Der API-Schlüssel hat keine Berechtigung für dieses Modell.")
+    if "NotFound" in name or "model" in low and "not" in low:
+        return HTTPException(502, f"Das KI-Modell „{MODEL}“ ist unbekannt. Bitte MODEL in der .env prüfen.")
+    if "Connection" in name or "Timeout" in name:
+        return HTTPException(502, "Der Server erreicht die Claude-API nicht (Netzwerk). Bitte später erneut versuchen.")
+    return HTTPException(502, f"Die KI hat nicht geantwortet ({name}: {msg[:160]}).")
 
 
 def ask(prompt, model=None, max_tokens=8000, images=None):
