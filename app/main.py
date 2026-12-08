@@ -35,7 +35,7 @@ if not SECRET:
     if not kf.exists():
         kf.write_text(secrets.token_hex(32))
     SECRET = kf.read_text().strip()
-API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+API_KEY = re.sub(r"[\s\"']", "", os.getenv("ANTHROPIC_API_KEY", ""))
 MODEL = os.getenv("MODEL", "claude-sonnet-5-5")
 MODEL_FAST = os.getenv("MODEL_FAST", "claude-haiku-5-5")
 FAKE_AI = os.getenv("FAKE_AI", "") == "1"  # nur für Tests ohne API-Schlüssel
@@ -526,6 +526,26 @@ MATERIAL:
         if items:
             groups.append({"title": str(g.get("title", "")), "items": items})
     return {"sheet": groups}
+
+
+@app.get("/api/ki-check")
+def ki_check(u=Depends(current_user)):
+    """Prüft die Verbindung zur Claude-API, ohne den Schlüssel preiszugeben."""
+    import httpx
+    raw = os.getenv("ANTHROPIC_API_KEY", "")
+    info = {"laenge": len(API_KEY), "beginnt_mit": API_KEY[:10], "endet_mit": API_KEY[-3:] if API_KEY else "",
+            "roh_laenge": len(raw), "sonderzeichen": sorted({hex(ord(ch)) for ch in API_KEY if not (ch.isascii() and (ch.isalnum() or ch in "-_"))}),
+            "modell": MODEL}
+    try:
+        r = httpx.post("https://api.anthropic.com/v1/messages", timeout=30,
+                       headers={"x-api-key": API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+                       json={"model": MODEL, "max_tokens": 5, "messages": [{"role": "user", "content": "Hi"}]})
+        info["status"] = r.status_code
+        info["antwort"] = r.text[:400]
+        info["server"] = r.headers.get("server", "")
+    except Exception as e:
+        info["fehler"] = f"{type(e).__name__}: {e}"[:300]
+    return info
 
 
 class TutorReq(BaseModel):
