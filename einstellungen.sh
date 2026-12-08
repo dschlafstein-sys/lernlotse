@@ -11,17 +11,24 @@ echo "=== Aktuelle Einstellungen ==="
 echo "Domain:        $(wert DOMAIN)"
 echo "Kontoname:     $(wert ADMIN_USER)"
 K=$(wert ANTHROPIC_API_KEY)
-if [[ "$K" == sk-ant-* ]]; then echo "API-Schlüssel: gesetzt (${#K} Zeichen)"; else echo "API-Schlüssel: FEHLT oder ungültig"; fi
+if [[ "$K" == sk-ant-api* ]]; then echo "API-Schlüssel: gesetzt (${#K} Zeichen)"; else echo "API-Schlüssel: FEHLT oder ungültig – wird gleich abgefragt"; fi
 echo
 
 read -rp "Domain [lernlotse.org] – einfach die Enter-Taste drücken: " d; d=${d:-lernlotse.org}
 setze DOMAIN "$d"
 
-if [[ "$K" != sk-ant-* ]]; then
-  echo "Den Claude-API-Schlüssel findest du auf console.anthropic.com (beginnt mit sk-ant-)."
-  read -rsp "API-Schlüssel einfügen (Rechtsklick) oder nur Enter-Taste für später: " nk; echo
-  if [[ "$nk" == sk-ant-* ]]; then setze ANTHROPIC_API_KEY "$nk"; echo "API-Schlüssel gespeichert.";
-  elif [ -n "$nk" ]; then echo "Das sieht nicht wie ein Claude-Schlüssel aus – nicht gespeichert."; fi
+neu=""
+if [[ "$K" == sk-ant-api* ]]; then
+  read -rp "Neuen API-Schlüssel eintragen? (j/N): " a; [[ "$a" =~ ^[jJyY] ]] && neu=1
+else neu=1; fi
+if [ -n "$neu" ]; then
+  printf '\e[?2004l'   # Einfüge-Markierungen des Terminals abschalten
+  echo "Den Schlüssel erstellst du auf console.anthropic.com → API Keys. Er beginnt mit sk-ant-api03- und ist gut 100 Zeichen lang."
+  read -rsp "API-Schlüssel einfügen (Rechtsklick) und Enter, oder nur Enter für später: " nk; echo
+  nk=$(printf '%s' "$nk" | sed -e 's/\x1b\[[0-9;~]*[A-Za-z~]//g' -e 's/\[20[01]~//g' | tr -cd 'A-Za-z0-9_-')
+  if [[ "$nk" == sk-ant-api* ]] && [ ${#nk} -ge 80 ] && [ ${#nk} -le 250 ]; then
+    setze ANTHROPIC_API_KEY "$nk"; echo "API-Schlüssel gespeichert (${#nk} Zeichen)."
+  elif [ -n "$nk" ]; then echo "Das ist kein API-Schlüssel (muss mit sk-ant-api beginnen, ${#nk} Zeichen erkannt) – nicht gespeichert."; fi
 fi
 
 echo "Wird aktualisiert und neu gestartet ..."; docker compose up -d --build >/dev/null 2>&1 && echo "Neu gestartet."
