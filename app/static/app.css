@@ -111,3 +111,9 @@ table.users{width:100%;border-collapse:collapse}table.users td{padding:10px 6px;
 .thumb img{width:100%;height:100%;object-fit:cover}.thumb span{position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;padding:0 6px;border-radius:99px}
 .thumb button{position:absolute;right:2px;top:2px;width:28px;height:28px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:18px;line-height:1;cursor:pointer}
 .isbnrow{flex-wrap:wrap}.isbnrow input{flex:1 1 100%!important;padding:11px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px}.isbnrow .btn{flex:1}
+
+.btn.mic{min-width:52px;padding:0 12px;font-size:20px}.btn.mic.rec{background:var(--bad);border-color:var(--bad);color:#fff;font-size:15px;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.7}}
+.showrow{display:flex;gap:8px;align-items:stretch;margin-top:16px}.showrow .big{flex:1;margin:0}.showrow .mic{min-height:auto}
+.said{margin:14px 0 0;padding:10px 12px;border-radius:10px;background:var(--soft,#f2f5fb);border-left:3px solid var(--blue);font-style:italic}
+.said::before{content:"Deine Antwort: ";font-style:normal;font-weight:600}

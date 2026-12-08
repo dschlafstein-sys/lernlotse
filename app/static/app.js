@@ -258,8 +258,9 @@ function lernView(t) {
     return `<div class="done"><h3>Für heute geschafft.</h3><p class="mut">${nxt ? 'Nächste Wiederholung: ' + esc(new Date(nxt.due).toLocaleString('de-DE', {weekday:'long', hour:'2-digit', minute:'2-digit'})) + '.' : ''} Neue Karten verteilt der Lernplan auf die Tage bis zur Prüfung.</p>${soon ? `<button class="btn" data-a="early">${soon} Karten aus dieser Runde jetzt wiederholen</button>` : ''} ${genMore(t)}</div>`; }
   return `<p class="lcount mut small">${q.due.length} Wiederholungen · ${q.fresh.length} neue Karten</p>
 <article class="icard"><div class="ihead"><span>${c.reps ? 'Wiederholung' : 'Neue Karte'}${c.src ? ' · ' + esc(c.src) : ''}</span>${synth ? `<button data-a="say">Vorlesen</button>` : ''}</div><h3 class="iq">${esc(c.q)}</h3>
-${S.rev.shown ? `<div class="ia">${esc(c.a)}</div>${c.quote ? quoteBox(c.src, c.quote, c.ok) : ''}` : ''}</article>
-${S.rev.shown ? `<div class="grades">${['Nochmal','Schwer','Gut','Leicht'].map((l,i) => `<button class="btn g${i+1}" data-a="grade" data-g="${i+1}"><b>${l}</b><span>${ivl(t,c,i+1)}</span></button>`).join('')}</div>` : '<button class="btn pri big" data-a="show">Antwort zeigen</button>'}`;
+<p class="said" id="said" ${S.rev.said || V.on === 'card' ? '' : 'hidden'}>${esc(S.rev.said || 'Sprich jetzt deine Antwort …')}</p>
+${S.rev.shown ? `${S.rev.said ? '<p class="small mut" style="margin:10px 0 0">Richtige Antwort:</p>' : ''}<div class="ia">${esc(c.a)}</div>${c.quote ? quoteBox(c.src, c.quote, c.ok) : ''}` : ''}</article>
+${S.rev.shown ? `<div class="grades">${['Nochmal','Schwer','Gut','Leicht'].map((l,i) => `<button class="btn g${i+1}" data-a="grade" data-g="${i+1}"><b>${l}</b><span>${ivl(t,c,i+1)}</span></button>`).join('')}</div>` : `<div class="showrow">${micBtn('card')}<button class="btn pri big" data-a="show">Antwort zeigen</button></div>`}`;
 }
 function quizView(t) {
   const z = S.qz && S.qz.tid === t.id ? S.qz : null;
@@ -274,7 +275,7 @@ function tutorView(t) {
   const ch = S.chats[t.id];
   if (!ch) return `<p>Der Tutor fragt dich zu deinem Material ab, bewertet deine Antworten und hakt nach – mit Verweis auf den Abschnitt. Karten, die dir schwerfallen, kommen zuerst dran.</p><button class="btn pri" data-a="tstart" ${S.tbusy ? 'disabled' : ''}>Abfrage starten</button>`;
   return `<div class="chat">${ch.map(m => `<div class="msg ${m.role === 'user' ? 'u' : 'a'}">${esc(m.content)}</div>`).join('')}${S.tbusy ? '<div class="msg a" id="live">Denkt nach …</div>' : ''}</div>
-<form id="tform" class="inrow"><textarea id="tin" name="m" placeholder="Deine Antwort …" ${S.tbusy ? 'disabled' : ''}></textarea><button class="btn pri" ${S.tbusy ? 'disabled' : ''}>Senden</button></form>
+<form id="tform" class="inrow"><textarea id="tin" name="m" placeholder="Deine Antwort … (tippen oder 🎤 sprechen)" ${S.tbusy ? 'disabled' : ''}>${esc(S.tdraft || '')}</textarea>${S.tbusy ? '' : micBtn('tin')}<button class="btn pri" ${S.tbusy ? 'disabled' : ''}>Senden</button></form>
 <div class="acts"><button class="btn" data-a="treset">Neu beginnen</button></div>`;
 }
 function podView(t) {
@@ -332,6 +333,34 @@ ${S.me.admin ? `<section class="sec"><h2>Familie</h2><table class="users">${othe
 <form id="nuf" class="form" style="margin-top:16px"><h3 style="font-size:19px">Familienmitglied hinzufügen</h3><div class="row2"><label>Name<input type="text" name="name" required autocapitalize="none"></label><label>Passwort (mind. 8)<input type="text" name="password" minlength="8" required></label></div><label class="check"><input type="checkbox" name="admin"> darf selbst Konten verwalten</label><button class="btn pri">Anlegen</button></form></section>` : ''}
 <div class="acts" style="margin-top:24px"><button class="btn danger" data-a="logout">Abmelden</button></div></div>`;
 }
+/* ---------- Spracheingabe */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const V = {rec:null, on:null, base:'', fin:''};
+function micBtn(target) {
+  const on = V.on === target;
+  return `<button type="button" class="btn mic${on ? ' rec' : ''}" data-a="mic" data-t="${target}" aria-label="${on ? 'Aufnahme beenden' : 'Antwort sprechen'}" title="${on ? 'Aufnahme beenden' : 'Antwort sprechen'}">${on ? '■ Stopp' : '🎤'}</button>`;
+}
+function voiceSet(target, text) {
+  if (target === 'tin') { S.tdraft = text; const el = $('#tin'); if (el) el.value = text; }
+  else if (target === 'card') { S.rev.said = text; const el = $('#said'); if (el) { el.textContent = text || 'Sprich jetzt deine Antwort …'; el.hidden = false; } }
+}
+function voiceStop() { if (V.rec) { try { V.rec.stop(); } catch (e) {} } }
+function voiceStart(target) {
+  if (!SR) { flash(isIOS() ? 'Tipp ins Antwortfeld und nutze das Mikrofon auf der Tastatur.' : 'Dieser Browser kann keine Sprache erkennen. Bitte Chrome oder Safari nutzen.');
+    if (target === 'tin') { const el = $('#tin'); if (el) el.focus(); } return; }
+  voiceStop();
+  const r = new SR(); r.lang = 'de-DE'; r.continuous = true; r.interimResults = true;
+  V.rec = r; V.on = target; V.fin = '';
+  V.base = target === 'tin' ? (S.tdraft || '').trim() : '';
+  r.onresult = ev => { let interim = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i++) { const tx = ev.results[i][0].transcript; if (ev.results[i].isFinal) V.fin += tx + ' '; else interim += tx; }
+    voiceSet(target, ((V.base ? V.base + ' ' : '') + V.fin + interim).replace(/\s+/g, ' ').trim()); };
+  r.onerror = ev => { if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') flash('Bitte den Mikrofonzugriff für lernlotse.org erlauben.');
+    else if (ev.error === 'no-speech') flash('Nichts gehört – bitte noch einmal versuchen.'); };
+  r.onend = () => { if (V.rec === r) { V.rec = null; V.on = null; render(); const el = $('#tin'); if (el && target === 'tin') el.focus(); } };
+  try { r.start(); render(); if (target === 'card') voiceSet('card', ''); } catch (e) { V.rec = null; V.on = null; flash('Mikrofon konnte nicht gestartet werden.'); }
+}
+
 function render() {
   whoBar();
   if (!S.me) { app.innerHTML = loginView(); return; }
@@ -358,7 +387,8 @@ document.addEventListener('click', e => {
   else if (a === 'el') { S.el = +b.dataset.z; render(); }
   else if (a === 'install') { S.installEvt.prompt(); S.installEvt = null; }
   else if (a === 'tab') { if (S.tab === 'podcast') podStop(); if (S.tab === 'quelle') clearScan(); S.tab = b.dataset.k; S.edit = null; S.delArm = null; render(); }
-  else if (a === 'show') { S.rev.shown = true; render(); }
+  else if (a === 'mic') { if (V.on === b.dataset.t) voiceStop(); else voiceStart(b.dataset.t); }
+  else if (a === 'show') { voiceStop(); S.rev.shown = true; render(); }
   else if (a === 'say') { const c = t.cards.find(x => x.id === S.rev.id); if (c) speak(S.rev.shown ? c.q + '. ' + c.a : c.q); }
   else if (a === 'grade') { const c = t.cards.find(x => x.id === S.rev.id); if (c) { Object.assign(c, sched(c, +b.dataset.g, Date.now(), t)); save(t); } S.rev = {id:null, shown:false}; render(); }
   else if (a === 'early') { S.early = true; render(); }
@@ -403,14 +433,14 @@ document.addEventListener('change', async e => {
     try { const r = await api('/api/import', {method:'POST', body:fd}); t.cards.push(...r.cards); await save(t); flash(r.cards.length + ' Karten importiert.'); } catch (err) { flash(err.message); }
     S.busy = ''; render(); }
 });
-document.addEventListener('input', e => { if (e.target.id === 'pq') { S.pq = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#pq'); n.focus(); try { n.setSelectionRange(pos, pos); } catch (er) {} } });
+document.addEventListener('input', e => { if (e.target.id === 'tin') { S.tdraft = e.target.value; return; } if (e.target.id === 'pq') { S.pq = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#pq'); n.focus(); try { n.setSelectionRange(pos, pos); } catch (er) {} } });
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, t = cur();
   if (f.id === 'loginf') { const btn = f.querySelector('button'); btn.disabled = true;
     try { await api('/api/login', {method:'POST', json:{name:f.name.value, password:f.password.value}}); await boot(); } catch (err) { flash(err.message); btn.disabled = false; } }
   else if (f.id === 'newf') createTopic(f);
   else if (f.id === 'addf') addMaterial(t, f);
-  else if (f.id === 'tform') { const m = f.m.value.trim(); if (m && !S.tbusy) tutorSend(t, m); }
+  else if (f.id === 'tform') { voiceStop(); const m = f.m.value.trim(); if (m && !S.tbusy) { S.tdraft = ''; tutorSend(t, m); } }
   else if (f.id === 'pform') { t.exam = f.exam.value; t.name = f.name.value.trim() || t.name; save(t); flash('Gespeichert.'); render(); }
   else if (f.id === 'eform') { const q = f.q.value.trim(), a = f.a.value.trim(); if (!q || !a) return;
     if (f.dataset.id === 'new') t.cards.unshift({id:rid(), q, a, src:'', quote:'', ok:false}); else { const c = t.cards.find(x => x.id === f.dataset.id); if (c) { c.q = q; c.a = a; } }
