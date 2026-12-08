@@ -31,7 +31,7 @@ fi
 # 3. Einstellungen
 if [ ! -f .env ]; then
   cp .env.example .env
-  read -rp "Domain [lernlotse.org]: " dom; dom=${dom:-lernlotse.org}
+  read -rp "Domain [lernlotse.org] – einfach die Enter-Taste drücken: " dom; dom=${dom:-lernlotse.org}
   read -rp "Name für dein Konto [admin]: " adm; adm=${adm:-admin}
   while :; do read -rsp "Passwort für dein Konto (mind. 8 Zeichen): " pw; echo; [ ${#pw} -ge 8 ] && break; rot "Zu kurz."; done
   read -rsp "Claude-API-Schlüssel (sk-ant-…, kann auch später in .env): " key; echo
