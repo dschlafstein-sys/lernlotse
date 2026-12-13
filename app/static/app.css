@@ -117,3 +117,4 @@ table.users{width:100%;border-collapse:collapse}table.users td{padding:10px 6px;
 .showrow{display:flex;gap:8px;align-items:stretch;margin-top:16px}.showrow .big{flex:1;margin:0}.showrow .mic{min-height:auto}
 .said{margin:14px 0 0;padding:10px 12px;border-radius:10px;background:var(--soft,#f2f5fb);border-left:3px solid var(--blue);font-style:italic}
 .said::before{content:"Deine Antwort: ";font-style:normal;font-weight:600}
+.stats .addpg{margin-left:auto;min-height:34px;padding:0 12px;font-size:14px}

@@ -240,12 +240,12 @@ ${S.me.ai ? '' : '<p class="small" style="margin:0;color:var(--bad)">Auf dem Ser
 </form>${install}</section>
 <p class="note mut">Jede Karte zeigt ihr Zitat aus dem Material; ein grüner Haken heißt, das Zitat steht dort wörtlich. Jedes Familienmitglied sieht nur seine eigenen Themen.</p>`;
 }
-const TABS = [['lernen','Lernen'],['quiz','Quiz'],['tutor','Tutor'],['podcast','Podcast'],['sheet','Spickzettel'],['plan','Lernplan'],['karten','Karten'],['quelle','Quelle']];
+const TABS = [['lernen','Lernen'],['quiz','Quiz'],['tutor','Tutor'],['podcast','Podcast'],['sheet','Spickzettel'],['plan','Lernplan'],['karten','Karten'],['quelle','Quelle / Seiten +']];
 function topicView(t) {
   const q = queue(t), learned = t.cards.filter(c => c.reps).length, ok = t.cards.filter(c => c.ok).length, withQ = t.cards.filter(c => c.quote).length;
   const body = {lernen:lernView, quiz:quizView, tutor:tutorView, podcast:podView, sheet:sheetView, plan:planView, karten:kartenView, quelle:quelleView}[S.tab](t);
   return `<div class="thead"><button class="back" data-a="home">← Alle Themen</button><h2>${esc(t.name)}</h2>${t.from ? `<p class="from mut">Geteilt von ${esc(t.from)}</p>` : ''}${t.book ? `<p class="from mut">Buch: ${esc(t.book.title)} · ISBN ${esc(t.book.isbn)}</p>` : ''}
-<div class="stats"><span><b>${q.list.length}</b> heute dran</span><span><b>${learned}</b>/${t.cards.length} gelernt</span>${withQ ? `<span><b>${Math.round(ok/withQ*100)} %</b> Belege geprüft</span>` : ''}<span>${esc(examTxt(t))}</span></div>
+<div class="stats"><span><b>${q.list.length}</b> heute dran</span><span><b>${learned}</b>/${t.cards.length} gelernt</span>${withQ ? `<span><b>${Math.round(ok/withQ*100)} %</b> Belege geprüft</span>` : ''}<span>${esc(examTxt(t))}</span><button class="btn addpg" data-a="addpg">＋ Seiten hinzufügen</button></div>
 <nav class="tabs">${TABS.map(([k,l]) => `<button data-a="tab" data-k="${k}" class="${S.tab === k ? 'on' : ''}">${l}</button>`).join('')}</nav></div>${busyBar()}<div class="pane">${body}</div>`;
 }
 const quoteBox = (src, quote, ok) => `<blockquote class="quote ${ok ? '' : 'warn'}"><span>${ok ? '✓ Beleg steht wörtlich im Material' : 'Zitat nicht wörtlich gefunden – bitte im Material prüfen'}${src ? ` · <button class="lnk" data-a="src" data-s="${esc(src)}">${esc(src)} öffnen</button>` : ''}</span>„${esc(quote)}“</blockquote>`;
@@ -311,7 +311,7 @@ ${others.length ? `<form id="shf" class="form" style="margin-top:28px"><label>Th
 <div class="acts" style="margin-top:28px"><button class="btn danger" data-a="tdel">${S.delArm === t.id ? 'Wirklich löschen? Nochmal tippen' : 'Ganzes Thema löschen'}</button></div>`;
 }
 const editForm = c => `<form class="ci ed" id="eform" data-id="${esc(c.id || 'new')}"><label class="small mut">Frage<textarea name="q" required>${esc(c.q)}</textarea></label><label class="small mut">Antwort<textarea name="a" required>${esc(c.a)}</textarea></label><div class="acts"><button class="btn pri">Speichern</button><button type="button" class="btn" data-a="ccancel">Abbrechen</button></div></form>`;
-function quelleView(t) { return (t.book ? bookCard(t.book, true) : '') + `<form id="addf" class="form" style="margin:14px 0 20px">${scanPanel()}<label>oder Dateien<input type="file" name="files" multiple accept=".pdf,.txt,.md,.docx,image/*"></label><button class="btn pri" ${S.busy ? 'disabled' : ''}>Zum Thema hinzufügen und Karten erstellen</button></form>` + (t.chunks.length ? `<p class="mut small">Dein Material in ${t.chunks.length} Abschnitten. Jede Karte verweist auf einen davon.</p>${t.chunks.map(c => `<div class="src ${S.hl === c.id ? 'hl' : ''}" id="src-${esc(c.id)}"><b>${esc(c.id)}</b>${esc(c.t)}</div>`).join('')}` : '<p class="mut">Dieses Thema hat noch kein Material.</p>'); }
+function quelleView(t) { return (t.book ? bookCard(t.book, true) : '') + `<form id="addf" class="form" style="margin:14px 0 20px"><h3 style="font-size:19px;margin:0">Seiten zum Thema hinzufügen</h3><p class="mut small" style="margin:0">Fotografiere weitere Buchseiten oder lade Dateien hoch. Daraus entstehen neue Abschnitte und Karten – dein Lernstand bleibt erhalten.</p>${scanPanel()}<label>oder Dateien<input type="file" name="files" multiple accept=".pdf,.txt,.md,.docx,image/*"></label><button class="btn pri" ${S.busy ? 'disabled' : ''}>Zum Thema hinzufügen und Karten erstellen</button></form>` + (t.chunks.length ? `<p class="mut small">Dein Material in ${t.chunks.length} Abschnitten. Jede Karte verweist auf einen davon.</p>${t.chunks.map(c => `<div class="src ${S.hl === c.id ? 'hl' : ''}" id="src-${esc(c.id)}"><b>${esc(c.id)}</b>${esc(c.t)}</div>`).join('')}` : '<p class="mut">Dieses Thema hat noch kein Material.</p>'); }
 function pseView() {
   if (!PSE) { loadPse().then(render); return '<p class="mut sec">Lädt …</p>'; }
   const q = S.pq.trim().toLowerCase(), hit = e => !q || e[1].toLowerCase() === q || e[2].toLowerCase().includes(q) || String(e[0]) === q;
@@ -386,6 +386,7 @@ document.addEventListener('click', e => {
   else if (a === 'pse') { S.view = 'pse'; render(); scrollTo(0,0); }
   else if (a === 'el') { S.el = +b.dataset.z; render(); }
   else if (a === 'install') { S.installEvt.prompt(); S.installEvt = null; }
+  else if (a === 'addpg') { if (S.tab === 'podcast') podStop(); S.tab = 'quelle'; S.edit = null; render(); const f = $('#addf'); if (f) f.scrollIntoView({block:'start'}); }
   else if (a === 'tab') { if (S.tab === 'podcast') podStop(); if (S.tab === 'quelle') clearScan(); S.tab = b.dataset.k; S.edit = null; S.delArm = null; render(); }
   else if (a === 'mic') { if (V.on === b.dataset.t) voiceStop(); else voiceStart(b.dataset.t); }
   else if (a === 'show') { voiceStop(); S.rev.shown = true; render(); }
@@ -464,7 +465,7 @@ async function addMaterial(t, f) {
   try { const txt = await readMaterial(files, S.scan, m => { S.busy = m; renderBusy(); });
     if (txt.length < 20) throw new Error('Auf den Seiten wurde kein Text gefunden.');
     const n = t.chunks.length, add = chunk(txt, n); t.chunks.push(...add); clearScan(); await save(t);
-    flash(add.length + ' neue Abschnitte (' + add[0].id + '–' + add[add.length-1].id + ').'); S.tab = 'lernen'; await genCards(t);
+    flash(add.length + ' neue Abschnitte (' + add[0].id + '–' + add[add.length-1].id + '). Karten werden erstellt – Quiz, Podcast und Spickzettel bitte danach mit „Neu erstellen“ aktualisieren.'); S.tab = 'lernen'; await genCards(t);
   } catch (e) { S.busy = ''; renderBusy(); if (btn) btn.disabled = false; flash(e.message); }
 }
 async function createTopic(f) {
