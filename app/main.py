@@ -414,10 +414,23 @@ def material(chunks, cap=10**9):
     return "".join(out)
 
 
+LANG_NAMES = {"de": "Deutsch", "es": "Spanisch (español)"}
+
+
+def lang_note(lang):
+    """Zusatz für die KI, wenn die Familie in einer anderen Sprache lernt."""
+    if lang != "es":
+        return ""
+    return ("\n\nWICHTIG – SPRACHE: Schreibe alle Inhalte (Fragen, Antworten, Antwortoptionen, Erklärungen, Titel, "
+            "Begriffe, Gesprächstexte) auf Spanisch (español), auch wenn das Material deutsch ist. Fachbegriffe korrekt übersetzen. "
+            "Einzige Ausnahme: \"quote\" bleibt ein Zeichen für Zeichen kopiertes Zitat in der Originalsprache des Materials.")
+
+
 class CardsReq(BaseModel):
     topic_id: str
     start: int = 0
     count: int = 4
+    lang: str = "de"
 
 
 @app.post("/api/ai/cards")
@@ -436,7 +449,7 @@ def ai_cards(body: CardsReq, u=Depends(current_user)):
 - "q": eine klare, eigenständig verständliche Frage. "a": knappe Antwort, höchstens 2 Sätze.
 - "src": ID des Abschnitts, aus dem die Karte stammt (z. B. "S3").
 - "quote": ein Zeichen für Zeichen kopiertes Zitat aus genau diesem Abschnitt (6 bis 30 Wörter), das die Antwort belegt.
-Ausgabe: JSON-Array von Objekten {{"q","a","src","quote"}}.
+Ausgabe: JSON-Array von Objekten {{"q","a","src","quote"}}.{lang_note(body.lang)}
 
 MATERIAL:
 {material(part)}""")
@@ -452,6 +465,7 @@ MATERIAL:
 
 class TopicReq(BaseModel):
     topic_id: str
+    lang: str = "de"
 
 
 @app.post("/api/ai/quiz")
@@ -470,7 +484,7 @@ def ai_quiz(body: TopicReq, u=Depends(current_user)):
 - Die drei falschen Antworten sind plausibel (typische Verwechslungen, gleiche Länge und Form wie die richtige), aber laut Material eindeutig falsch.
 - "explain": 1–2 Sätze, warum die richtige Antwort stimmt.
 - "src": ID des Abschnitts. "quote": Zeichen für Zeichen kopiertes Zitat (6–30 Wörter) aus diesem Abschnitt als Beleg.
-Ausgabe: JSON-Array von Objekten {{"q","options","correct","explain","src","quote"}}.
+Ausgabe: JSON-Array von Objekten {{"q","options","correct","explain","src","quote"}}.{lang_note(body.lang)}
 
 MATERIAL:
 {material(part)}""")
@@ -497,7 +511,7 @@ def ai_podcast(body: TopicReq, u=Depends(current_user)):
         t = get_topic(c, body.topic_id, u["id"])
     count_use(u["id"])
     arr = ask_json(f"""Schreibe ein Lern-Podcast-Skript zum Thema „{t.get('name', '')}“, gestützt nur auf das Material unten, in der Sprache des Materials. Lockerer Ton, aber fachlich genau. Zwei Sprecher: Lena (erklärt) und Max (fragt nach, fasst zusammen, bringt Eselsbrücken). 16 bis 24 Wortwechsel, jeder höchstens 350 Zeichen. Formeln und Abkürzungen so schreiben, dass man sie vorlesen kann. Zum Schluss eine kurze Zusammenfassung der 3 bis 5 wichtigsten Punkte.
-Ausgabe: JSON-Array von Objekten {{"who":"Lena" oder "Max","text":"..."}}.
+Ausgabe: JSON-Array von Objekten {{"who":"Lena" oder "Max","text":"..."}}.{lang_note(body.lang)}
 
 MATERIAL:
 {material(t.get('chunks', []), 30000)}""")
@@ -516,7 +530,7 @@ def ai_sheet(body: TopicReq, u=Depends(current_user)):
     count_use(u["id"])
     arr = ask_json(f"""Erstelle einen Spickzettel zum Thema „{t.get('name', '')}“ aus dem Material unten, in der Sprache des Materials: alle Formeln, Definitionen, Regeln, Zahlen und Kernfakten, die man für die Prüfung auswendig können muss. Nur Inhalte aus dem Material.
 Gliedere in 3 bis 8 Gruppen. Jeder Eintrag: "term" (Begriff oder Formelname), "fact" (die Formel oder der Fakt, Formeln in gut lesbarer Textschreibweise wie E = m · c²), "note" (Einheiten, Bedeutung der Zeichen oder Merkhilfe, darf leer sein), "src" (Abschnitts-ID).
-Ausgabe: JSON-Array von Gruppen {{"title","items":[{{"term","fact","note","src"}}]}}.
+Ausgabe: JSON-Array von Gruppen {{"title","items":[{{"term","fact","note","src"}}]}}.{lang_note(body.lang)}
 
 MATERIAL:
 {material(chunks, 60000)}""")
@@ -588,9 +602,32 @@ def set_key(body: KeyReq, u=Depends(current_user)):
     return {"ok": True}
 
 
+class TranslateReq(BaseModel):
+    texts: list
+    lang: str = "es"
+
+
+@app.post("/api/ai/translate")
+def ai_translate(body: TranslateReq, u=Depends(current_user)):
+    texts = [str(x)[:3000] for x in body.texts]
+    if not texts:
+        return {"texts": []}
+    if len(texts) > 80 or body.lang not in LANG_NAMES:
+        raise HTTPException(400, "Zu viele Texte auf einmal")
+    count_use(u["id"])
+    arr = ask_json(f"""Übersetze jeden Text der JSON-Liste unten ins {LANG_NAMES[body.lang]}. Es ist schulischer Lernstoff: Bedeutung genau erhalten, Fachbegriffe korrekt und schülergerecht übersetzen. Formeln, Zahlen, Einheiten und Abschnittskennungen wie S3 oder [S3] unverändert lassen. Leere Texte bleiben leer.
+Ausgabe: JSON-Array mit genau {len(texts)} Strings in derselben Reihenfolge.
+
+{json.dumps(texts, ensure_ascii=False)}""", max_tokens=16000)
+    if not isinstance(arr, list) or len(arr) != len(texts):
+        raise HTTPException(502, "Die Übersetzung kam unvollständig zurück. Bitte noch einmal versuchen.")
+    return {"texts": [str(x) for x in arr]}
+
+
 class TutorReq(BaseModel):
     topic_id: str
     messages: list
+    lang: str = "de"
 
 
 @app.post("/api/ai/tutor")
@@ -600,7 +637,7 @@ def ai_tutor(body: TutorReq, u=Depends(current_user)):
     count_use(u["id"])
     weak = "\n".join(["- " + x["q"] for x in t.get("cards", []) if x.get("lapses", 0) > 0 or x.get("d", 0) > 7][:8])
     system = f"""Du bist ein geduldiger, genauer Tutor. Prüfe die Person zum Thema „{t.get('name', '')}“ anhand des Lernmaterials unten ab.
-So gehst du vor: Stelle immer genau eine Frage und warte auf die Antwort. Bewerte sie dann kurz (richtig, teilweise richtig oder falsch), ergänze, was fehlt, und nenne den Abschnitt als [S#]. Hake danach mit einer Folgefrage nach, die tiefer geht oder eine Lücke aufgreift. Stütze dich nur auf das Material; steht etwas nicht darin, sag das. Antworte knapp, ohne Markdown-Überschriften, in der Sprache des Materials.
+So gehst du vor: Stelle immer genau eine Frage und warte auf die Antwort. Bewerte sie dann kurz (richtig, teilweise richtig oder falsch), ergänze, was fehlt, und nenne den Abschnitt als [S#]. Hake danach mit einer Folgefrage nach, die tiefer geht oder eine Lücke aufgreift. Stütze dich nur auf das Material; steht etwas nicht darin, sag das. Antworte knapp, ohne Markdown-Überschriften, {'auf Spanisch (español) – auch wenn das Material deutsch ist' if body.lang == 'es' else 'in der Sprache des Materials'}.
 {('Diese Karten fallen der Person schwer, fang dort an:' + chr(10) + weak) if weak else ''}
 
 MATERIAL:
@@ -608,7 +645,7 @@ MATERIAL:
     msgs = [{"role": m["role"], "content": str(m["content"])[:4000]} for m in body.messages[-30:]
             if isinstance(m, dict) and m.get("role") in ("user", "assistant") and m.get("content")]
     if not msgs or msgs[0]["role"] != "user":
-        msgs.insert(0, {"role": "user", "content": "Bitte beginne mit der ersten Frage."})
+        msgs.insert(0, {"role": "user", "content": "Empieza con la primera pregunta, por favor." if body.lang == "es" else "Bitte beginne mit der ersten Frage."})
 
     def gen():
         if FAKE_AI:
@@ -900,6 +937,9 @@ def fake_answer(prompt, images):
     first = re.search(r"\[S\d+\]\n(.+)", prompt)
     words = (first.group(1) if first else "Testinhalt aus dem Material").split()
     quote = " ".join(words[:8])
+    if prompt.startswith("Übersetze jeden Text"):
+        arr = json.loads(prompt[prompt.index("\n\n[") + 2:].split("\n\nAntworte ausschließlich")[0])
+        return json.dumps(["ES: " + x for x in arr], ensure_ascii=False)
     if "Spickzettel" in prompt:
         return json.dumps([{"title": "Grundlagen", "items": [{"term": "Testformel", "fact": "E = m · c²", "note": "c: Lichtgeschwindigkeit", "src": ids[0]}]}])
     if "Podcast" in prompt:

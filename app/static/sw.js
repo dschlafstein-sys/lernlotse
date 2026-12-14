@@ -1,7 +1,7 @@
 // Lernlotse – Offline-Hülle. Die App-Dateien werden zwischengespeichert,
 // die Daten selbst kommen vom Server (und aus dem lokalen Zwischenspeicher der App).
-const CACHE = 'lernlotse-v9';
-const SHELL = ['/', '/static/app.css?v=5', '/static/app.js?v=5', '/static/pse.json', '/manifest.webmanifest',
+const CACHE = 'lernlotse-v10';
+const SHELL = ['/', '/static/app.css?v=10', '/static/i18n-es.js?v=10', '/static/app.js?v=10', '/static/pse.json', '/manifest.webmanifest',
   '/static/icons/icon-192.png', '/static/icons/icon-512.png', '/static/icons/apple-touch-icon.png', '/static/icons/favicon.png'];
 
 self.addEventListener('install', e => {

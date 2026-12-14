@@ -2,7 +2,28 @@
 (() => {
 'use strict';
 const $ = s => document.querySelector(s);
-const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* ---------- Sprache: Inhalte (esc) werden markiert und nie übersetzt, alles andere über das Wörterbuch */
+const M0 = '\uE000', M1 = '\uE001';
+const esc = v => M0 + String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])).replace(/[\uE000\uE001]/g, '') + M1;
+const LANGS = {de:'Deutsch', es:'Español'};
+let LANG = 'de'; try { LANG = localStorage.getItem('lk-lang') || 'de'; } catch (e) {}
+if (!LANGS[LANG]) LANG = 'de';
+const L = (de, es) => LANG === 'es' ? es : de;
+const LOC = () => LANG === 'es' ? 'es-ES' : 'de-DE';
+let DICT_RE = null;
+function dictRe() {
+  if (DICT_RE) return DICT_RE;
+  const keys = Object.keys(window.LL_ES || {}).sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  DICT_RE = keys.length ? new RegExp('(?<![\\p{L}\\p{N}])(?:' + keys.join('|') + ')(?![\\p{L}])', 'gu') : null;
+  return DICT_RE;
+}
+function tr(s) {
+  s = String(s ?? '');
+  if (LANG === 'de' || !window.LL_ES || !dictRe()) return s.replace(/[\uE000\uE001]/g, '');
+  return s.split(/(\uE000[\s\S]*?\uE001)/).map(part => part.charCodeAt(0) === 0xE000 ? part.slice(1, -1) : part.replace(dictRe(), m => window.LL_ES[m] ?? m)).join('').replace(/[\uE000\uE001]/g, '');
+}
+function setLang(l) { LANG = l; try { localStorage.setItem('lk-lang', l); if (S.me) localStorage.setItem('lk-lang-' + S.me.id, l); } catch (e) {} applyStatic(); render(); }
+function applyStatic() { document.documentElement.lang = LANG; const p = document.querySelector('header.top p'); if (p) { p.dataset.de = p.dataset.de || p.textContent; p.textContent = tr(p.dataset.de); } }
 const DAY = 864e5, MAXTXT = 400000;
 const S = {me:null, users:[], topics:[], cur:null, view:'home', tab:'lernen', busy:'', rev:{id:null,shown:false}, early:false,
   qz:null, chats:{}, tbusy:false, cflt:'all', edit:null, delArm:null, uDel:null, hl:null, podLine:-1, podPlaying:false,
@@ -45,7 +66,7 @@ function sched(c, g, now, t) {
   return {s, d, due, last:now, reps:(c.reps||0)+1, lapses:(c.lapses||0)+(g===1&&c.reps?1:0), seen:c.seen||now};
 }
 function ivl(t, c, g) { const now = Date.now(), ms = sched(c,g,now,t).due - now, m = Math.round(ms/6e4), d = Math.round(ms/DAY);
-  return m < 60 ? m + ' Min' : ms < DAY ? '< 1 Tag' : d < 45 ? d + (d === 1 ? ' Tag' : ' Tage') : Math.round(d/30) + ' Mon'; }
+  return m < 60 ? m + ' Min' : ms < DAY ? '< 1 Tag' : d < 45 ? d + (d === 1 ? ' Tag' : ' Tage') : Math.round(d/30) + ' Mon'; } /* Einheiten übersetzt tr() */
 function newPerDay(t) { const n = t.cards.filter(c => !c.reps).length, dl = daysLeft(t); if (dl == null || dl <= 0) return Math.min(n, 20); return Math.min(n, Math.ceil(n / Math.max(1, dl-1))); }
 function queue(t) { const now = Date.now(), cut = now + (S.early ? 20*6e4 : 0), t0 = today0();
   const due = t.cards.filter(c => c.reps && c.due <= cut).sort((a,b) => a.due - b.due);
@@ -101,7 +122,7 @@ async function genCards(t) {
     while ((t.gen||0) < t.chunks.length) {
       const st = t.gen||0, part = t.chunks.slice(st, st+4);
       S.busy = 'Karten aus ' + part[0].id + '–' + part[part.length-1].id + ' von ' + t.chunks.length + ' Abschnitten …'; render();
-      const r = await api('/api/ai/cards', {method:'POST', json:{topic_id:t.id, start:st, count:4}});
+      const r = await api('/api/ai/cards', {method:'POST', json:{topic_id:t.id, lang:LANG, start:st, count:4}});
       t.cards.push(...r.cards); t.gen = r.next; await save(t);
     }
     flash(t.cards.length + ' Karten bereit.');
@@ -109,9 +130,33 @@ async function genCards(t) {
   S.busy = ''; render();
 }
 async function aiTask(t, label, fn) { S.busy = label; render(); try { await fn(); } catch (e) { flash(e.message); } S.busy = ''; render(); }
-const genQuiz = t => aiTask(t, 'Quizfragen werden erstellt …', async () => { const r = await api('/api/ai/quiz', {method:'POST', json:{topic_id:t.id}}); t.quiz.push(...r.quiz); await save(t); flash(r.quiz.length + ' neue Quizfragen.'); });
-const genPod = t => aiTask(t, 'Podcast-Skript wird geschrieben …', async () => { podStop(); const r = await api('/api/ai/podcast', {method:'POST', json:{topic_id:t.id}}); t.pod = r.pod; await save(t); });
-const genSheet = t => aiTask(t, 'Spickzettel wird erstellt …', async () => { const r = await api('/api/ai/sheet', {method:'POST', json:{topic_id:t.id}}); t.sheet = r.sheet; await save(t); });
+const genQuiz = t => aiTask(t, 'Quizfragen werden erstellt …', async () => { const r = await api('/api/ai/quiz', {method:'POST', json:{topic_id:t.id, lang:LANG}}); t.quiz.push(...r.quiz); await save(t); flash(r.quiz.length + ' neue Quizfragen.'); });
+const genPod = t => aiTask(t, 'Podcast-Skript wird geschrieben …', async () => { podStop(); const r = await api('/api/ai/podcast', {method:'POST', json:{topic_id:t.id, lang:LANG}}); t.pod = r.pod; await save(t); });
+const genSheet = t => aiTask(t, 'Spickzettel wird erstellt …', async () => { const r = await api('/api/ai/sheet', {method:'POST', json:{topic_id:t.id, lang:LANG}}); t.sheet = r.sheet; await save(t); });
+/* Ganzes Thema in die gewählte Sprache übersetzen (als neue Kopie; Zitate bleiben im Original) */
+async function translateTopic(t) {
+  const target = LANG;
+  await aiTask(t, 'Thema wird übersetzt …', async () => {
+    const nt = JSON.parse(JSON.stringify(clean(t))), texts = [], slots = [];
+    const add = (o, k) => { if (o && o[k] != null && String(o[k]).trim()) { texts.push(String(o[k])); slots.push([o, k]); } };
+    add(nt, 'name');
+    nt.cards = (nt.cards || []).map(c => ({id:rid(), q:c.q, a:c.a, src:c.src, quote:c.quote, ok:!!c.ok}));
+    nt.cards.forEach(c => { add(c, 'q'); add(c, 'a'); });
+    (nt.quiz || []).forEach(q => { add(q, 'q'); add(q, 'explain'); (q.options || []).forEach((o, i) => add(q.options, i)); });
+    (nt.sheet || []).forEach(g => { add(g, 'title'); (g.items || []).forEach(i => { add(i, 'term'); add(i, 'fact'); add(i, 'note'); }); });
+    (nt.pod || []).forEach(l => add(l, 'text'));
+    for (let i = 0; i < texts.length; i += 60) {
+      S.busy = 'Thema wird übersetzt …' + ' ' + Math.min(100, Math.round(i / texts.length * 100)) + ' %'; renderBusy();
+      const r = await api('/api/ai/translate', {method:'POST', json:{texts:texts.slice(i, i + 60), lang:target}});
+      r.texts.forEach((x, k) => { const [o, key] = slots[i + k]; o[key] = x; });
+    }
+    Object.assign(nt, {id:'t-' + Date.now().toString(36) + rid().slice(0,4), lang:target, created:Date.now(), gen:(nt.chunks || []).length});
+    delete nt.from; delete nt.importId; delete nt.updated;
+    S.topics.unshift(nt); await save(nt);
+    S.cur = nt.id; S.view = 'topic'; S.tab = 'lernen'; S.rev = {id:null, shown:false};
+    flash(target === 'es' ? 'Übersetzung fertig – das spanische Thema steht in deinen Themen.' : 'Übersetzung fertig – das deutsche Thema steht in deinen Themen.');
+  });
+}
 async function tutorSend(t, text) {
   const ch = S.chats[t.id] || (S.chats[t.id] = []);
   if (text) ch.push({role:'user', content:text});
@@ -119,7 +164,7 @@ async function tutorSend(t, text) {
   let live = $('#live'), acc = '';
   try {
     await save(t);
-    const r = await api('/api/ai/tutor', {method:'POST', json:{topic_id:t.id, messages:ch}, raw:true});
+    const r = await api('/api/ai/tutor', {method:'POST', json:{topic_id:t.id, lang:LANG, messages:ch}, raw:true});
     const rd = r.body.getReader(), dec = new TextDecoder();
     for (;;) { const {done, value} = await rd.read(); if (done) break; acc += dec.decode(value, {stream:true}); live = $('#live'); if (live) { live.textContent = acc; live.scrollIntoView({block:'nearest'}); } }
     ch.push({role:'assistant', content:acc.trim() || '…'});
@@ -129,24 +174,26 @@ async function tutorSend(t, text) {
 
 /* ---------- Vorlesen mit der Stimme des Handys */
 const synth = window.speechSynthesis;
-function voices() { const v = synth ? synth.getVoices().filter(x => /^de/i.test(x.lang)) : [];
-  const fem = /anna|helena|petra|marlene|vicki|katja|hedda|sabine|female|frau|google deutsch/i;
+const tlang = t => (t && t.lang) || 'de';
+const SPK = {de:'de-DE', es:'es-ES'};
+function voices(lang = 'de') { const v = synth ? synth.getVoices().filter(x => x.lang && x.lang.toLowerCase().startsWith(lang)) : [];
+  const fem = /anna|helena|petra|marlene|vicki|katja|hedda|sabine|monica|mónica|paulina|lucia|lucía|elvira|laura|conchita|female|frau|mujer|google deutsch|google español/i;
   const a = v.find(x => fem.test(x.name)) || v[0] || null, b = v.find(x => x !== a && !fem.test(x.name)) || v.find(x => x !== a) || a;
   return {Lena:a, Max:b, same:a === b}; }
-function podStop() { if (synth) synth.cancel(); S.podPlaying = false; S.podLine = -1; document.querySelectorAll('.pl.on').forEach(x => x.classList.remove('on')); const b = $('#pbtn'); if (b) b.textContent = 'Abspielen'; }
+function podStop() { if (synth) synth.cancel(); S.podPlaying = false; S.podLine = -1; document.querySelectorAll('.pl.on').forEach(x => x.classList.remove('on')); const b = $('#pbtn'); if (b) b.textContent = tr('Abspielen'); }
 function podPlay(t) {
   if (!synth) return;
   if (S.podPlaying) { podStop(); return; }
-  synth.cancel(); const vv = voices(); S.podPlaying = true; const b = $('#pbtn'); if (b) b.textContent = 'Stopp';
+  synth.cancel(); const vv = voices(tlang(t)); S.podPlaying = true; const b = $('#pbtn'); if (b) b.textContent = tr('Stopp');
   t.pod.forEach((l, i) => {
-    const u = new SpeechSynthesisUtterance(l.text); u.lang = 'de-DE'; u.rate = S.rate;
+    const u = new SpeechSynthesisUtterance(l.text); u.lang = SPK[tlang(t)] || 'de-DE'; u.rate = S.rate;
     const v = vv[l.who]; if (v) u.voice = v; if (vv.same) u.pitch = l.who === 'Lena' ? 1.15 : 0.85;
     u.onstart = () => { S.podLine = i; document.querySelectorAll('.pl.on').forEach(x => x.classList.remove('on')); const el = document.getElementById('pl'+i); if (el) { el.classList.add('on'); el.scrollIntoView({block:'nearest'}); } };
     if (i === t.pod.length - 1) u.onend = () => podStop();
     synth.speak(u);
   });
 }
-function speak(text) { if (!synth) return; synth.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = 'de-DE'; u.rate = S.rate; const v = voices().Lena; if (v) u.voice = v; synth.speak(u); }
+function speak(text, lang = 'de') { if (!synth) return; synth.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = SPK[lang] || 'de-DE'; u.rate = S.rate; const v = voices(lang).Lena; if (v) u.voice = v; synth.speak(u); }
 if (synth) synth.onvoiceschanged = () => {};
 
 /* ---------- Periodensystem */
@@ -155,15 +202,16 @@ const CAT = {nm:'Nichtmetall', ng:'Edelgas', hal:'Halogen', am:'Alkalimetall', a
 async function loadPse() { if (!PSE) { try { PSE = await (await fetch('/static/pse.json')).json(); } catch (e) { PSE = []; } } return PSE; }
 
 /* ---------- Ansicht */
-let tt = 0; function flash(m) { const el = $('#toast'); el.textContent = m; el.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('on'), 6500); }
-const busyBar = () => `<div id="busy" class="${S.busy ? 'on' : ''}"><i></i><span>${esc(S.busy)}</span></div>`;
-function renderBusy() { const b = $('#busy'); if (!b) return; b.className = S.busy ? 'on' : ''; b.querySelector('span').textContent = S.busy; }
-const examTxt = t => { const dl = daysLeft(t); return dl == null ? 'Kein Prüfungstermin' : dl < 0 ? 'Prüfung vorbei' : dl === 0 ? 'Prüfung heute' : 'Prüfung in ' + dl + (dl === 1 ? ' Tag' : ' Tagen'); };
+let tt = 0; function flash(m) { const el = $('#toast'); el.textContent = tr(m); el.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('on'), 6500); }
+const busyBar = () => `<div id="busy" class="${S.busy ? 'on' : ''}"><i></i><span>${esc(tr(S.busy))}</span></div>`;
+function renderBusy() { const b = $('#busy'); if (!b) return; b.className = S.busy ? 'on' : ''; b.querySelector('span').textContent = tr(S.busy); }
+const examTxt = t => { const dl = daysLeft(t); return tr(dl == null ? 'Kein Prüfungstermin' : dl < 0 ? 'Prüfung vorbei' : dl === 0 ? 'Prüfung heute' : 'Prüfung in ' + dl + (dl === 1 ? ' Tag' : ' Tagen')); };
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-function whoBar() { const w = $('#who'); if (!S.me) { w.innerHTML = ''; return; }
-  w.innerHTML = `<span>${esc(S.me.name)}${S.offline ? ' · offline' : ''}</span><button data-a="konto">Konto</button>`; }
+const langBtn = () => `<button data-a="lang" title="Sprache / Idioma" aria-label="Sprache / Idioma">${LANG === 'de' ? 'ES' : 'DE'}</button>`;
+function whoBar() { const w = $('#who'); if (!S.me) { w.innerHTML = tr(langBtn()); return; }
+  w.innerHTML = tr(`<span>${esc(S.me.name)}${S.offline ? ' · offline' : ''}</span>${langBtn()}<button data-a="konto">Konto</button>`); }
 function loginView() {
   return `<form id="loginf" class="form login"><h2>Anmelden</h2>
 <label>Name<input type="text" name="name" autocomplete="username" autocapitalize="none" required></label>
@@ -186,7 +234,7 @@ function scanList() {
   if (!S.scan.length) return '<p class="mut small" style="margin:6px 0 0">Seite für Seite abfotografieren – gerade von oben, gut beleuchtet. Die KI liest den Text ab, auch Seitenzahlen und Aufgabennummern.</p>';
   return `<div class="thumbs">${S.scan.map((p, i) => `<div class="thumb"><img src="${p.url}" alt="Seite ${i+1}"><span>${i+1}</span><button type="button" data-a="scandel" data-i="${i}" aria-label="Seite ${i+1} entfernen">×</button></div>`).join('')}</div><p class="small" style="margin:6px 0 0">${S.scan.length} ${S.scan.length === 1 ? 'Seite' : 'Seiten'} bereit</p>`;
 }
-function refreshScan() { const b = $('#scanbox'); if (b) b.innerHTML = scanList(); }
+function refreshScan() { const b = $('#scanbox'); if (b) b.innerHTML = tr(scanList()); }
 function clearScan() { S.scan.forEach(p => URL.revokeObjectURL(p.url)); S.scan = []; }
 async function shrinkImg(file) {
   try { const bm = await createImageBitmap(file), k = Math.min(1, 2000 / Math.max(bm.width, bm.height)), c = document.createElement('canvas');
@@ -207,12 +255,12 @@ async function readMaterial(files, pages, prog) {
 }
 async function lookupIsbn(raw) {
   const v = String(raw || '').trim(); if (!v) { flash('Bitte eine ISBN eingeben.'); return; }
-  const box = $('#bookbox'); if (box) box.innerHTML = '<p class="mut small">Buch wird gesucht …</p>';
+  const box = $('#bookbox'); if (box) box.innerHTML = tr('<p class="mut small">Buch wird gesucht …</p>');
   try { S.book = await api('/api/isbn/' + encodeURIComponent(v.replace(/\s/g, '')));
     const n = $('#newf [name=name]'); if (n && !n.value.trim()) n.value = S.book.title.slice(0, 80);
     const i = $('#isbn'); if (i) i.value = S.book.isbn;
   } catch (e) { S.book = null; flash(e.message); }
-  if ($('#bookbox')) $('#bookbox').innerHTML = bookCard(S.book, false);
+  if ($('#bookbox')) $('#bookbox').innerHTML = tr(bookCard(S.book, false));
 }
 function importsView() {
   const have = new Set(S.topics.map(t => t.importId).filter(Boolean)), list = S.imports.filter(x => !have.has(x.id));
@@ -255,10 +303,10 @@ function lernView(t) {
   const q = queue(t); let c = t.cards.find(x => x.id === S.rev.id);
   if (!c || !q.list.includes(c)) { c = q.list[0]; S.rev = {id: c ? c.id : null, shown:false}; }
   if (!c) { const soon = t.cards.filter(x => x.reps && x.due <= Date.now() + 20*6e4).length, nxt = t.cards.filter(x => x.reps).sort((a,b) => a.due - b.due)[0];
-    return `<div class="done"><h3>Für heute geschafft.</h3><p class="mut">${nxt ? 'Nächste Wiederholung: ' + esc(new Date(nxt.due).toLocaleString('de-DE', {weekday:'long', hour:'2-digit', minute:'2-digit'})) + '.' : ''} Neue Karten verteilt der Lernplan auf die Tage bis zur Prüfung.</p>${soon ? `<button class="btn" data-a="early">${soon} Karten aus dieser Runde jetzt wiederholen</button>` : ''} ${genMore(t)}</div>`; }
+    return `<div class="done"><h3>Für heute geschafft.</h3><p class="mut">${nxt ? 'Nächste Wiederholung: ' + esc(new Date(nxt.due).toLocaleString(LOC(), {weekday:'long', hour:'2-digit', minute:'2-digit'})) + '.' : ''} Neue Karten verteilt der Lernplan auf die Tage bis zur Prüfung.</p>${soon ? `<button class="btn" data-a="early">${soon} Karten aus dieser Runde jetzt wiederholen</button>` : ''} ${genMore(t)}</div>`; }
   return `<p class="lcount mut small">${q.due.length} Wiederholungen · ${q.fresh.length} neue Karten</p>
 <article class="icard"><div class="ihead"><span>${c.reps ? 'Wiederholung' : 'Neue Karte'}${c.src ? ' · ' + esc(c.src) : ''}</span>${synth ? `<button data-a="say">Vorlesen</button>` : ''}</div><h3 class="iq">${esc(c.q)}</h3>
-<p class="said" id="said" ${S.rev.said || V.on === 'card' ? '' : 'hidden'}>${esc(S.rev.said || 'Sprich jetzt deine Antwort …')}</p>
+<p class="said" id="said" ${S.rev.said || V.on === 'card' ? '' : 'hidden'}>${S.rev.said ? esc(S.rev.said) : 'Sprich jetzt deine Antwort …'}</p>
 ${S.rev.shown ? `${S.rev.said ? '<p class="small mut" style="margin:10px 0 0">Richtige Antwort:</p>' : ''}<div class="ia">${esc(c.a)}</div>${c.quote ? quoteBox(c.src, c.quote, c.ok) : ''}` : ''}</article>
 ${S.rev.shown ? `<div class="grades">${['Nochmal','Schwer','Gut','Leicht'].map((l,i) => `<button class="btn g${i+1}" data-a="grade" data-g="${i+1}"><b>${l}</b><span>${ivl(t,c,i+1)}</span></button>`).join('')}</div>` : `<div class="showrow">${micBtn('card')}<button class="btn pri big" data-a="show">Antwort zeigen</button></div>`}`;
 }
@@ -296,7 +344,7 @@ function planView(t) {
   for (let k = 0; k < 7; k++) { const a = t0 + k*DAY, b = a + DAY; const rev = t.cards.filter(c => c.reps && c.due < b && (k === 0 || c.due >= a)).length; const nw = Math.min(left, k === 0 ? queue(t).fresh.length : npd); left -= nw; days.push({a, rev, nw}); }
   const mx = Math.max(1, ...days.map(d => d.rev + d.nw));
   return `<div class="kpis"><div class="kpi"><b>${dl == null ? '–' : Math.max(0, dl)}</b><span class="mut small">Tage bis zur Prüfung</span></div><div class="kpi"><b>${newLeft}</b><span class="mut small">neue Karten offen</span></div><div class="kpi"><b>${npd}</b><span class="mut small">neue Karten pro Tag</span></div><div class="kpi"><b>${t.cards.filter(c => c.reps && c.s >= 21).length}</b><span class="mut small">Karten sicher (≥ 3 Wochen)</span></div></div>
-<h3 style="margin:22px 0 4px;font-size:19px">Die nächsten 7 Tage</h3><div class="bars">${days.map(d => `<div class="bar"><span>${esc(new Date(d.a).toLocaleDateString('de-DE', {weekday:'short', day:'2-digit', month:'2-digit'}))}</span><div><i style="width:${Math.round((d.rev+d.nw)/mx*100)}%"></i></div><span>${d.rev + d.nw}</span></div>`).join('')}</div>
+<h3 style="margin:22px 0 4px;font-size:19px">Die nächsten 7 Tage</h3><div class="bars">${days.map(d => `<div class="bar"><span>${esc(new Date(d.a).toLocaleDateString(LOC(), {weekday:'short', day:'2-digit', month:'2-digit'}))}</span><div><i style="width:${Math.round((d.rev+d.nw)/mx*100)}%"></i></div><span>${d.rev + d.nw}</span></div>`).join('')}</div>
 <form id="pform" class="form" style="margin-top:22px"><div class="row2"><label>Name<input type="text" name="name" value="${esc(t.name)}" maxlength="80"></label><label>Prüfungstermin<input type="date" name="exam" value="${esc(t.exam || '')}"></label></div><button class="btn">Speichern</button></form>
 <p class="mut small">Neue Karten werden gleichmäßig bis zum Vortag der Prüfung verteilt. Wiederholungen legt das FSRS-Verfahren so, dass du etwa 90 % behältst; keine Karte wird nach dem Vortag der Prüfung angesetzt.</p>`;
 }
@@ -305,9 +353,10 @@ function kartenView(t) {
   const others = S.users.filter(u => u.id !== S.me.id);
   return `<div class="toolbar"><button class="btn ${S.cflt === 'all' ? 'pri' : ''}" data-a="cflt" data-k="all">Alle (${t.cards.length})</button><button class="btn ${S.cflt === 'bad' ? 'pri' : ''}" data-a="cflt" data-k="bad">Beleg prüfen (${t.cards.filter(c => c.quote && !c.ok).length})</button><button class="btn" data-a="cadd">Karte hinzufügen</button>
 <span class="btn filebtn">Importieren (Anki/CSV)<input type="file" id="imp" accept=".apkg,.colpkg,.csv,.txt,.tsv"></span>${genMore(t)}</div>
-<div class="clist">${S.edit === 'new' ? editForm({q:'', a:''}) : ''}${list.slice(0, S.climit || 200).map(c => S.edit === c.id ? editForm(c) : `<div class="ci"><span class="chip">${esc(c.src || 'eigene')}</span>${c.quote ? `<span class="chip ${c.ok ? 'ok' : 'bad'}">${c.ok ? 'Beleg geprüft' : 'Beleg prüfen'}</span>` : ''}<p><b>${esc(c.q)}</b></p><p>${esc(c.a)}</p>${c.quote ? `<p class="mut small">„${esc(c.quote)}“</p>` : ''}<div class="acts"><button class="btn" data-a="cedit" data-id="${esc(c.id)}">Bearbeiten</button><button class="btn" data-a="cdel" data-id="${esc(c.id)}">Löschen</button>${c.src ? `<button class="btn" data-a="src" data-s="${esc(c.src)}">Quelle</button>` : ''}</div></div>`).join('')}</div>
+<div class="clist">${S.edit === 'new' ? editForm({q:'', a:''}) : ''}${list.slice(0, S.climit || 200).map(c => S.edit === c.id ? editForm(c) : `<div class="ci"><span class="chip">${c.src ? esc(c.src) : 'eigene'}</span>${c.quote ? `<span class="chip ${c.ok ? 'ok' : 'bad'}">${c.ok ? 'Beleg geprüft' : 'Beleg prüfen'}</span>` : ''}<p><b>${esc(c.q)}</b></p><p>${esc(c.a)}</p>${c.quote ? `<p class="mut small">„${esc(c.quote)}“</p>` : ''}<div class="acts"><button class="btn" data-a="cedit" data-id="${esc(c.id)}">Bearbeiten</button><button class="btn" data-a="cdel" data-id="${esc(c.id)}">Löschen</button>${c.src ? `<button class="btn" data-a="src" data-s="${esc(c.src)}">Quelle</button>` : ''}</div></div>`).join('')}</div>
 ${list.length > (S.climit || 200) ? `<button class="btn big" data-a="cmore">Weitere ${list.length - (S.climit || 200)} Karten zeigen</button>` : ''}
 ${others.length ? `<form id="shf" class="form" style="margin-top:28px"><label>Thema an ein Familienmitglied geben<select name="to">${others.map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select></label><p class="mut small" style="margin:0">Die Person bekommt eine eigene Kopie mit Material und Karten und lernt mit eigenem Fortschritt.</p><button class="btn">Kopie senden</button></form>` : ''}
+${tlang(t) !== LANG ? `<div class="form" style="margin-top:28px"><b>${LANG === 'es' ? 'Thema auf Spanisch übersetzen' : 'Thema auf Deutsch übersetzen'}</b><p class="mut small" style="margin:0">${LANG === 'es' ? 'Erstellt eine spanische Kopie dieses Themas mit allen Karten, Quizfragen, Spickzettel und Podcast. Die Zitate bleiben im Original.' : 'Erstellt eine deutsche Kopie dieses Themas mit allen Karten, Quizfragen, Spickzettel und Podcast. Die Zitate bleiben im Original.'}</p><button class="btn pri" data-a="trans" ${S.busy ? 'disabled' : ''}>${LANG === 'es' ? 'Thema auf Spanisch übersetzen' : 'Thema auf Deutsch übersetzen'}</button></div>` : ''}
 <div class="acts" style="margin-top:28px"><button class="btn danger" data-a="tdel">${S.delArm === t.id ? 'Wirklich löschen? Nochmal tippen' : 'Ganzes Thema löschen'}</button></div>`;
 }
 const editForm = c => `<form class="ci ed" id="eform" data-id="${esc(c.id || 'new')}"><label class="small mut">Frage<textarea name="q" required>${esc(c.q)}</textarea></label><label class="small mut">Antwort<textarea name="a" required>${esc(c.a)}</textarea></label><div class="acts"><button class="btn pri">Speichern</button><button type="button" class="btn" data-a="ccancel">Abbrechen</button></div></form>`;
@@ -318,7 +367,7 @@ function pseView() {
   const sel = PSE.find(e => e[0] === S.el);
   const cell = e => `<button class="el c-${e[6]} ${S.el === e[0] ? 'sel' : ''}" style="grid-row:${e[4]};grid-column:${e[5]};${hit(e) ? '' : 'opacity:.18'}" data-a="el" data-z="${e[0]}" aria-label="${esc(e[2])}"><small>${e[0]}</small><b>${esc(e[1])}</b></button>`;
   return `<div class="thead"><button class="back" data-a="home">← Zurück</button><h2>Periodensystem</h2></div><div class="pane">
-${sel ? `<div class="eldetail"><div class="el c-${sel[6]}"><small>${sel[0]}</small><b>${esc(sel[1])}</b></div><div><h3 style="font-size:24px">${esc(sel[2])}</h3><p style="margin:6px 0 0">Ordnungszahl ${sel[0]} · Atommasse ${sel[3] == null ? '–' : esc(String(sel[3]).replace('.', ','))} u<br>${esc(CAT[sel[6]])} · ${sel[4] > 7 ? (sel[4] === 9 ? 'Periode 6' : 'Periode 7') : 'Periode ' + sel[4] + ', Gruppe ' + sel[5]}</p></div></div>` : '<p class="mut small">Tippe auf ein Element für Details.</p>'}
+${sel ? `<div class="eldetail"><div class="el c-${sel[6]}"><small>${sel[0]}</small><b>${esc(sel[1])}</b></div><div><h3 style="font-size:24px">${esc(sel[2])}</h3><p style="margin:6px 0 0">Ordnungszahl ${sel[0]} · Atommasse ${sel[3] == null ? '–' : esc(String(sel[3]).replace('.', ','))} u<br>${CAT[sel[6]]} · ${sel[4] > 7 ? (sel[4] === 9 ? 'Periode 6' : 'Periode 7') : 'Periode ' + sel[4] + ', Gruppe ' + sel[5]}</p></div></div>` : '<p class="mut small">Tippe auf ein Element für Details.</p>'}
 <input class="search" id="pq" type="search" placeholder="Element suchen (Name, Symbol, Nummer)" value="${esc(S.pq)}">
 <div class="pse-wrap"><div class="pse">${PSE.map(cell).join('')}<div class="gap" style="grid-row:8"></div></div></div>
 <div class="legend">${Object.entries(CAT).map(([k,v]) => `<span><i class="c-${k}"></i>${v}</span>`).join('')}</div></div>`;
@@ -342,14 +391,14 @@ function micBtn(target) {
 }
 function voiceSet(target, text) {
   if (target === 'tin') { S.tdraft = text; const el = $('#tin'); if (el) el.value = text; }
-  else if (target === 'card') { S.rev.said = text; const el = $('#said'); if (el) { el.textContent = text || 'Sprich jetzt deine Antwort …'; el.hidden = false; } }
+  else if (target === 'card') { S.rev.said = text; const el = $('#said'); if (el) { el.textContent = text || tr('Sprich jetzt deine Antwort …'); el.hidden = false; } }
 }
 function voiceStop() { if (V.rec) { try { V.rec.stop(); } catch (e) {} } }
 function voiceStart(target) {
   if (!SR) { flash(isIOS() ? 'Tipp ins Antwortfeld und nutze das Mikrofon auf der Tastatur.' : 'Dieser Browser kann keine Sprache erkennen. Bitte Chrome oder Safari nutzen.');
     if (target === 'tin') { const el = $('#tin'); if (el) el.focus(); } return; }
   voiceStop();
-  const r = new SR(); r.lang = 'de-DE'; r.continuous = true; r.interimResults = true;
+  const r = new SR(); r.lang = SPK[tlang(cur())] || 'de-DE'; r.continuous = true; r.interimResults = true;
   V.rec = r; V.on = target; V.fin = '';
   V.base = target === 'tin' ? (S.tdraft || '').trim() : '';
   r.onresult = ev => { let interim = '';
@@ -363,9 +412,9 @@ function voiceStart(target) {
 
 function render() {
   whoBar();
-  if (!S.me) { app.innerHTML = loginView(); return; }
+  if (!S.me) { app.innerHTML = tr(loginView()); return; }
   const t = cur();
-  app.innerHTML = S.view === 'pse' ? pseView() : S.view === 'konto' ? kontoView() : t ? topicView(t) : homeView();
+  app.innerHTML = tr(S.view === 'pse' ? pseView() : S.view === 'konto' ? kontoView() : t ? topicView(t) : homeView());
 }
 
 /* ---------- Aktionen */
@@ -373,9 +422,10 @@ async function refreshMe() { try { S.me = await api('/api/me'); S.users = await 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled || b.tagName === 'SELECT') return;
   const a = b.dataset.a, t = cur();
+  if (a === 'lang') { setLang(LANG === 'de' ? 'es' : 'de'); return; }
   if (a === 'isbn') lookupIsbn($('#isbn').value);
   else if (a === 'scandel') { const p = S.scan.splice(+b.dataset.i, 1)[0]; if (p) URL.revokeObjectURL(p.url); refreshScan(); }
-  else if (a === 'freetext') { b.disabled = true; api('/api/isbn/' + S.book.isbn + '/fulltext', {method:'POST'}).then(r => { S.freeText = r.text; b.textContent = 'Volltext übernommen ✓'; flash('Volltext wird beim Anlegen als Material verwendet.'); }).catch(e => { b.disabled = false; flash(e.message); }); }
+  else if (a === 'freetext') { b.disabled = true; api('/api/isbn/' + S.book.isbn + '/fulltext', {method:'POST'}).then(r => { S.freeText = r.text; b.textContent = tr('Volltext übernommen ✓'); flash('Volltext wird beim Anlegen als Material verwendet.'); }).catch(e => { b.disabled = false; flash(e.message); }); }
   else if (a === 'imp') { const x = S.imports.find(i => i.id === b.dataset.id); if (!x) return;
     const nt = JSON.parse(JSON.stringify(x)); nt.importId = x.id; nt.id = 't-' + Date.now().toString(36) + rid().slice(0,4); nt.created = Date.now(); nt.gen = (nt.chunks || []).length; nt.exam = nt.exam || ''; delete nt.desc;
     nt.cards = (nt.cards || []).map(c => ({id:rid(), q:c.q, a:c.a, src:c.src, quote:c.quote, ok:!!c.ok})); nt.quiz = nt.quiz || [];
@@ -390,12 +440,13 @@ document.addEventListener('click', e => {
   else if (a === 'tab') { if (S.tab === 'podcast') podStop(); if (S.tab === 'quelle') clearScan(); S.tab = b.dataset.k; S.edit = null; S.delArm = null; render(); }
   else if (a === 'mic') { if (V.on === b.dataset.t) voiceStop(); else voiceStart(b.dataset.t); }
   else if (a === 'show') { voiceStop(); S.rev.shown = true; render(); }
-  else if (a === 'say') { const c = t.cards.find(x => x.id === S.rev.id); if (c) speak(S.rev.shown ? c.q + '. ' + c.a : c.q); }
+  else if (a === 'say') { const c = t.cards.find(x => x.id === S.rev.id); if (c) speak(S.rev.shown ? c.q + '. ' + c.a : c.q, tlang(t)); }
   else if (a === 'grade') { const c = t.cards.find(x => x.id === S.rev.id); if (c) { Object.assign(c, sched(c, +b.dataset.g, Date.now(), t)); save(t); } S.rev = {id:null, shown:false}; render(); }
   else if (a === 'early') { S.early = true; render(); }
   else if (a === 'gen') { save(t).then(() => genCards(t)); }
   else if (a === 'src') { S.tab = 'quelle'; S.hl = b.dataset.s; render(); const el = document.getElementById('src-' + b.dataset.s); if (el) el.scrollIntoView({block:'center'}); }
   else if (a === 'qgen') genQuiz(t);
+  else if (a === 'trans') translateTopic(t);
   else if (a === 'qstart') { S.qz = {tid:t.id, items:shuffle(t.quiz).slice(0,10).map(q => q.id), i:0, pick:null, score:0}; render(); }
   else if (a === 'qpick') { const z = S.qz, q = t.quiz.find(x => x.id === z.items[z.i]); z.pick = +b.dataset.i; if (z.pick === q.correct) z.score++; render(); }
   else if (a === 'qnext') { S.qz.i++; S.qz.pick = null; render(); scrollTo(0,0); }
@@ -416,7 +467,7 @@ document.addEventListener('click', e => {
   else if (a === 'tdel') { if (S.delArm === t.id) { const id = t.id; S.topics = S.topics.filter(x => x !== t); cacheAll(); api('/api/topics/' + id, {method:'DELETE'}).catch(e => flash(e.message)); S.cur = null; S.view = 'home'; S.delArm = null; } else S.delArm = t.id; render(); }
   else if (a === 'logout') { podStop(); api('/api/logout', {method:'POST'}).catch(() => {}); try { localStorage.removeItem(cacheKey()); } catch (e) {} S.me = null; S.topics = []; S.cur = null; S.view = 'login'; render(); }
   else if (a === 'udel') { const id = +b.dataset.id; if (S.uDel === id) { api('/api/users/' + id, {method:'DELETE'}).then(refreshMe).then(() => { S.uDel = null; render(); flash('Konto gelöscht.'); }).catch(e => flash(e.message)); } else { S.uDel = id; render(); } }
-  else if (a === 'upw') { const id = +b.dataset.id, row = b.closest('td'); row.innerHTML = `<form class="inrow" data-upw="${id}"><input type="text" name="pw" minlength="8" placeholder="Neues Passwort" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px"><button class="btn pri">OK</button></form>`; row.querySelector('input').focus(); }
+  else if (a === 'upw') { const id = +b.dataset.id, row = b.closest('td'); row.innerHTML = tr(`<form class="inrow" data-upw="${id}"><input type="text" name="pw" minlength="8" placeholder="Neues Passwort" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px"><button class="btn pri">OK</button></form>`); row.querySelector('input').focus(); }
 });
 document.addEventListener('change', async e => {
   if (e.target.id === 'topicfile') { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -425,7 +476,7 @@ document.addEventListener('change', async e => {
       const b = document.querySelector('[data-a=imp][data-id="' + CSS.escape(x.id) + '"]'); if (b) b.click(); else flash('Dieses Thema ist schon übernommen.'); }
     catch (err) { flash('Die Datei ist kein Lernlotse-Thema.'); } return; }
   if (e.target.id === 'scancam') { for (const f of e.target.files) { const blob = await shrinkImg(f); S.scan.push({blob, url:URL.createObjectURL(blob)}); } e.target.value = ''; refreshScan(); return; }
-  if (e.target.id === 'isbncam') { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const box = $('#bookbox'); if (box) box.innerHTML = '<p class="mut small">Strichcode wird gelesen …</p>';
+  if (e.target.id === 'isbncam') { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const box = $('#bookbox'); if (box) box.innerHTML = tr('<p class="mut small">Strichcode wird gelesen …</p>');
     const fd = new FormData(); fd.append('file', await shrinkImg(f), 'barcode.jpg');
     try { const r = await api('/api/isbn-scan', {method:'POST', body:fd}); $('#isbn').value = r.isbn; await lookupIsbn(r.isbn); } catch (err) { if (box) box.innerHTML = ''; flash(err.message); } return; }
   if (e.target.id === 'rate') { S.rate = +e.target.value; if (S.podPlaying) { podStop(); podPlay(cur()); } }
@@ -478,11 +529,11 @@ async function createTopic(f) {
     txt = [S.freeText || '', got, txt].filter(Boolean).join('\n\n').trim();
     if (txt.length < 80) throw new Error('Im Material wurde zu wenig Text gefunden. Versuche ein anderes Dokument oder füge Text ein.');
     let cut = false; if (txt.length > MAXTXT) { txt = txt.slice(0, MAXTXT); cut = true; }
-    const t = {id:'t-' + Date.now().toString(36) + rid().slice(0,4), name, exam, created:Date.now(), chunks:chunk(txt), cards:[], quiz:[], gen:0, pod:null, sheet:null, book:S.book || null};
+    const t = {id:'t-' + Date.now().toString(36) + rid().slice(0,4), name, exam, created:Date.now(), chunks:chunk(txt), cards:[], quiz:[], gen:0, pod:null, sheet:null, book:S.book || null, lang:LANG};
     clearScan(); S.book = null; S.freeText = '';
     S.topics.unshift(t); await save(t);
     S.cur = t.id; S.view = 'topic'; S.tab = 'lernen'; S.rev = {id:null, shown:false};
-    if (cut) flash('Das Material war sehr lang. Übernommen sind die ersten ' + MAXTXT.toLocaleString('de-DE') + ' Zeichen.');
+    if (cut) flash('Das Material war sehr lang. Übernommen sind die ersten ' + MAXTXT.toLocaleString(LOC()) + ' Zeichen.');
     await genCards(t);
   } catch (e) { S.busy = ''; renderBusy(); btn.disabled = false; flash(e.message); }
 }
@@ -495,11 +546,12 @@ async function boot() {
     }
     S.me = null; render(); return;
   }
-  try { localStorage.setItem('lk-me', JSON.stringify(S.me)); } catch (e) {}
+  try { localStorage.setItem('lk-me', JSON.stringify(S.me)); const ml = localStorage.getItem('lk-lang-' + S.me.id); if (ml && ml !== LANG) { LANG = ml; localStorage.setItem('lk-lang', ml); applyStatic(); } } catch (e) {}
   S.view = 'home'; render();
   try { S.users = await api('/api/users'); } catch (e) {}
   await loadTopics(); try { S.imports = await api('/api/imports'); } catch (e) {} render();
 }
+applyStatic();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 boot();
 })();
