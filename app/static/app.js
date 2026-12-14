@@ -274,7 +274,7 @@ function homeView() {
     : `<div class="hint"><b>Als App aufs Handy:</b> Im Browser-Menü (⋮) „App installieren“ oder „Zum Startbildschirm hinzufügen“ wählen.</div>`;
   return busyBar() + `<section class="sec"><h2>Deine Themen</h2>${ts.length ? `<div class="grid">${ts.map(t => { const q = queue(t); return `<button class="tcard" data-a="open" data-id="${esc(t.id)}"><span class="tname">${esc(t.name)}</span><span class="tmeta">${t.cards.length} Karten · ${q.list.length} heute dran</span><span class="tex">${esc(examTxt(t))}</span></button>`; }).join('')}</div>`
   : '<p class="mut">Noch keine Themen. Lege unten dein erstes an – ein Skript als PDF, ein Foto deiner Notizen oder kopierter Text reicht.</p>'}
-<div class="tools"><button class="btn" data-a="pse">Periodensystem</button><span class="btn filebtn">Thema aus Datei übernehmen<input type="file" id="topicfile" accept=".json,application/json"></span></div></section>
+<div class="tools"><button class="btn" data-a="pse">Periodensystem</button><button class="btn" data-a="mt">1×1-Tabelle bis 20</button><span class="btn filebtn">Thema aus Datei übernehmen<input type="file" id="topicfile" accept=".json,application/json"></span></div></section>
 ${importsView()}<section class="sec"><h2>Neues Thema</h2><form id="newf" class="form">
 <label>Schulbuch <span class="mut small" style="font-weight:400">optional – ISBN eintippen oder Strichcode auf der Rückseite fotografieren</span>
 <div class="inrow isbnrow"><input type="text" id="isbn" inputmode="numeric" placeholder="978-3-…" autocomplete="off" style="flex:1"><button type="button" class="btn" data-a="isbn">Suchen</button><span class="btn filebtn">Strichcode<input type="file" id="isbncam" accept="image/*" capture="environment"></span></div></label>
@@ -372,6 +372,59 @@ ${sel ? `<div class="eldetail"><div class="el c-${sel[6]}"><small>${sel[0]}</sma
 <div class="pse-wrap"><div class="pse">${PSE.map(cell).join('')}<div class="gap" style="grid-row:8"></div></div></div>
 <div class="legend">${Object.entries(CAT).map(([k,v]) => `<span><i class="c-${k}"></i>${v}</span>`).join('')}</div></div>`;
 }
+/* ---------- Einmaleins bis 20 */
+const MT = {sel:null, rows:new Set([2,3,4,5,6,7,8,9,10]), upto:10, q:null};
+function mtNew() {
+  const rows = [...MT.rows]; if (!rows.length) { flash('Wähle mindestens eine Reihe.'); return; }
+  const items = [];
+  for (let i = 0; i < 20; i++) { const a = rows[Math.floor(Math.random() * rows.length)], b = 1 + Math.floor(Math.random() * MT.upto); items.push(Math.random() < .5 ? [a, b] : [b, a]); }
+  MT.q = {items, i:0, ok:0, wrong:[], last:null, t0:Date.now()};
+}
+function mtView() {
+  const N = 20, sel = MT.sel, z = MT.q;
+  const head = `<div class="thead"><button class="back" data-a="home">← Zurück</button><h2>Einmaleins bis 20</h2></div><div class="pane">`;
+  if (z && z.i < z.items.length) {
+    const [a, b] = z.items[z.i];
+    return head + `<p class="mut small">Aufgabe ${z.i + 1} von ${z.items.length} · ${z.ok} richtig</p>
+<article class="icard mtq"><div class="mtask">${a} · ${b} = <span>?</span></div>
+<form id="mtf" class="inrow mtin"><input id="mtans" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Ergebnis" placeholder="Ergebnis"><button class="btn pri">Prüfen</button></form>
+${z.last ? `<p class="mtfb ${z.last.ok ? 'good' : 'bad'}">${z.last.ok ? 'Richtig!' : 'Leider falsch.'} ${z.last.a} · ${z.last.b} = ${z.last.a * z.last.b}</p>` : ''}</article>
+<div class="acts"><button class="btn" data-a="mtstop">Üben beenden</button></div></div>`;
+  }
+  if (z) {
+    const secs = Math.round((z.t1 - z.t0) / 1000);
+    return head + `<div class="done"><h3>${z.ok} von ${z.items.length} richtig</h3><p class="mut">Zeit: ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')} Min</p>
+${z.wrong.length ? `<p>Das solltest du noch üben:</p><p class="mtwrong">${z.wrong.map(([a, b]) => `${a} · ${b} = ${a * b}`).join('<br>')}</p>` : '<p>Alles richtig – super!</p>'}
+<div class="acts" style="justify-content:center"><button class="btn pri" data-a="mtstart">Noch eine Runde</button>${z.wrong.length ? '<button class="btn" data-a="mtretry">Fehler wiederholen</button>' : ''}<button class="btn" data-a="mtend">Zur Tabelle</button></div></div></div>`;
+  }
+  let g = '<div class="mt-wrap"><div class="mt" role="grid"><span class="mth mtc0">·</span>';
+  for (let c = 1; c <= N; c++) g += `<button class="mth${sel && sel[1] === c ? ' on' : ''}" data-a="mtcol" data-c="${c}">${c}</button>`;
+  for (let r = 1; r <= N; r++) {
+    g += `<button class="mth${sel && sel[0] === r ? ' on' : ''}" data-a="mtrow" data-r="${r}">${r}</button>`;
+    for (let c = 1; c <= N; c++) {
+      const hl = sel && ((sel[0] === r && (!sel[1] || c <= sel[1])) || (sel[1] === c && (!sel[0] || r <= sel[0])));
+      g += `<button class="mtv${hl ? ' hl' : ''}${sel && sel[0] === r && sel[1] === c ? ' sel' : ''}${r === c ? ' sq' : ''}" data-a="mtcell" data-r="${r}" data-c="${c}">${r * c}</button>`;
+    }
+  }
+  g += '</div></div>';
+  const info = sel && sel[0] && sel[1] ? `<p class="mtinfo">${sel[0]} · ${sel[1]} = <b>${sel[0] * sel[1]}</b></p>`
+    : sel && sel[0] ? `<p class="mtinfo">Reihe ${sel[0]}: ${Array.from({length:10}, (_, i) => sel[0] * (i + 1)).join(', ')} …</p>`
+    : sel && sel[1] ? `<p class="mtinfo">Reihe ${sel[1]}: ${Array.from({length:10}, (_, i) => sel[1] * (i + 1)).join(', ')} …</p>`
+    : '<p class="mut small">Tippe auf ein Feld, um die Aufgabe zu sehen, oder auf eine Zahl am Rand, um die ganze Reihe zu markieren. Quadratzahlen sind fett.</p>';
+  const chips = Array.from({length:N}, (_, i) => i + 1).map(n => `<button class="mtchip${MT.rows.has(n) ? ' on' : ''}" data-a="mtpick" data-n="${n}">${n}</button>`).join('');
+  return head + info + g + `<section class="sec"><h2>Üben</h2><p class="mut small" style="margin:0 0 8px">Welche Reihen möchtest du üben?</p><div class="mtchips">${chips}</div>
+<div class="acts"><button class="btn" data-a="mtall">Alle</button><button class="btn" data-a="mtsmall">Kleines Einmaleins (1–10)</button><button class="btn" data-a="mtbig">Großes Einmaleins (11–20)</button></div>
+<div class="acts"><label class="check"><input type="checkbox" id="mtupto" ${MT.upto === 20 ? 'checked' : ''}> Mal-Zahlen bis 20 statt bis 10</label></div>
+<button class="btn pri big" data-a="mtstart">20 Aufgaben üben</button></section></div>`;
+}
+function mtCheck() {
+  const z = MT.q, el = $('#mtans'); if (!z || !el) return; const v = el.value.trim(); if (!v) return;
+  const [a, b] = z.items[z.i], ok = +v === a * b;
+  if (ok) z.ok++; else z.wrong.push([a, b]);
+  z.last = {a, b, ok}; z.i++; if (z.i >= z.items.length) z.t1 = Date.now();
+  render(); const n = $('#mtans'); if (n) n.focus();
+}
+
 function kontoView() {
   const others = S.users;
   return `<div class="thead"><button class="back" data-a="home">← Zurück</button><h2>Konto</h2></div><div class="pane">
@@ -414,7 +467,7 @@ function render() {
   whoBar();
   if (!S.me) { app.innerHTML = tr(loginView()); return; }
   const t = cur();
-  app.innerHTML = tr(S.view === 'pse' ? pseView() : S.view === 'konto' ? kontoView() : t ? topicView(t) : homeView());
+  app.innerHTML = tr(S.view === 'pse' ? pseView() : S.view === 'mt' ? mtView() : S.view === 'konto' ? kontoView() : t ? topicView(t) : homeView());
 }
 
 /* ---------- Aktionen */
@@ -434,6 +487,17 @@ document.addEventListener('click', e => {
   else if (a === 'home') { podStop(); clearScan(); S.cur = null; S.view = 'home'; render(); scrollTo(0,0); }
   else if (a === 'konto') { podStop(); S.cur = null; S.view = 'konto'; S.uDel = null; refreshMe().then(render); render(); }
   else if (a === 'pse') { S.view = 'pse'; render(); scrollTo(0,0); }
+  else if (a === 'mt') { S.view = 'mt'; MT.q = null; render(); scrollTo(0,0); }
+  else if (a === 'mtcell') { const r = +b.dataset.r, c = +b.dataset.c; MT.sel = MT.sel && MT.sel[0] === r && MT.sel[1] === c ? null : [r, c]; render(); }
+  else if (a === 'mtrow') { const r = +b.dataset.r; MT.sel = MT.sel && MT.sel[0] === r && !MT.sel[1] ? null : [r, 0]; render(); }
+  else if (a === 'mtcol') { const c = +b.dataset.c; MT.sel = MT.sel && MT.sel[1] === c && !MT.sel[0] ? null : [0, c]; render(); }
+  else if (a === 'mtpick') { const n = +b.dataset.n; MT.rows.has(n) ? MT.rows.delete(n) : MT.rows.add(n); render(); }
+  else if (a === 'mtall') { MT.rows = new Set(Array.from({length:20}, (_, i) => i + 1)); render(); }
+  else if (a === 'mtsmall') { MT.rows = new Set(Array.from({length:10}, (_, i) => i + 1)); MT.upto = 10; render(); }
+  else if (a === 'mtbig') { MT.rows = new Set(Array.from({length:10}, (_, i) => i + 11)); render(); }
+  else if (a === 'mtstart') { mtNew(); render(); scrollTo(0,0); const n = $('#mtans'); if (n) n.focus(); }
+  else if (a === 'mtretry') { const w = MT.q.wrong; MT.q = {items:shuffle(w.concat(w)), i:0, ok:0, wrong:[], last:null, t0:Date.now()}; render(); const n = $('#mtans'); if (n) n.focus(); }
+  else if (a === 'mtstop' || a === 'mtend') { MT.q = null; render(); scrollTo(0,0); }
   else if (a === 'el') { S.el = +b.dataset.z; render(); }
   else if (a === 'install') { S.installEvt.prompt(); S.installEvt = null; }
   else if (a === 'addpg') { if (S.tab === 'podcast') podStop(); S.tab = 'quelle'; S.edit = null; render(); const f = $('#addf'); if (f) f.scrollIntoView({block:'start'}); }
@@ -479,6 +543,7 @@ document.addEventListener('change', async e => {
   if (e.target.id === 'isbncam') { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const box = $('#bookbox'); if (box) box.innerHTML = tr('<p class="mut small">Strichcode wird gelesen …</p>');
     const fd = new FormData(); fd.append('file', await shrinkImg(f), 'barcode.jpg');
     try { const r = await api('/api/isbn-scan', {method:'POST', body:fd}); $('#isbn').value = r.isbn; await lookupIsbn(r.isbn); } catch (err) { if (box) box.innerHTML = ''; flash(err.message); } return; }
+  if (e.target.id === 'mtupto') { MT.upto = e.target.checked ? 20 : 10; return; }
   if (e.target.id === 'rate') { S.rate = +e.target.value; if (S.podPlaying) { podStop(); podPlay(cur()); } }
   if (e.target.id === 'imp') { const f = e.target.files[0], t = cur(); if (!f || !t) return;
     const fd = new FormData(); fd.append('file', f); S.busy = 'Karten werden importiert …'; render();
@@ -490,6 +555,7 @@ document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, t = cur();
   if (f.id === 'loginf') { const btn = f.querySelector('button'); btn.disabled = true;
     try { await api('/api/login', {method:'POST', json:{name:f.name.value, password:f.password.value}}); await boot(); } catch (err) { flash(err.message); btn.disabled = false; } }
+  else if (f.id === 'mtf') mtCheck();
   else if (f.id === 'newf') createTopic(f);
   else if (f.id === 'addf') addMaterial(t, f);
   else if (f.id === 'tform') { voiceStop(); const m = f.m.value.trim(); if (m && !S.tbusy) { S.tdraft = ''; tutorSend(t, m); } }
