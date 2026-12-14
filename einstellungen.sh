@@ -33,6 +33,23 @@ fi
 
 echo "Wird aktualisiert und neu gestartet ..."; docker compose up -d --build >/dev/null 2>&1 && echo "Neu gestartet."
 echo
+read -rp "Passwort eines Kontos neu setzen (z. B. vergessen)? (j/N): " a
+if [[ "$a" =~ ^[jJyY] ]]; then
+  read -rp "Kontoname [$(wert ADMIN_USER)]: " un; un=${un:-$(wert ADMIN_USER)}
+  while true; do
+    read -rsp "Neues Passwort (mind. 8 Zeichen, wird nicht angezeigt): " p1; echo
+    read -rsp "Neues Passwort wiederholen: " p2; echo
+    p1=$(printf '%s' "$p1" | sed -e 's/\x1b\[[0-9;]*[~A-Za-z]//g'); p2=$(printf '%s' "$p2" | sed -e 's/\x1b\[[0-9;]*[~A-Za-z]//g')
+    if [ "$p1" != "$p2" ]; then echo "Die beiden Eingaben sind verschieden – bitte noch einmal."; continue; fi
+    if [ ${#p1} -lt 8 ]; then echo "Mindestens 8 Zeichen – bitte noch einmal."; continue; fi
+    break
+  done
+  sleep 3
+  printf '%s' "$p1" | docker compose cp reset-pw.py lernlotse:/srv/reset-pw.py >/dev/null 2>&1
+  printf '%s' "$p1" | docker compose exec -T lernlotse python /srv/reset-pw.py "$un"
+  unset p1 p2
+fi
+echo
 echo "Domain jetzt: $(wert DOMAIN)"
 IP=$(curl -fsS4 https://api.ipify.org 2>/dev/null || true)
 DNS=$(getent ahostsv4 "$(wert DOMAIN)" | awk '{print $1; exit}' || true)
