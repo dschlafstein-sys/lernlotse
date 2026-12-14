@@ -256,6 +256,15 @@ window.LL_ES = {
   'Passwort gesetzt.': 'Contraseña establecida.',
   'Sprache': 'Idioma',
 
+  // Formelsammlung
+  'Formelsammlung': 'Formulario',
+  'Mathe': 'Matemáticas', 'Physik': 'Física', 'Chemie': 'Química',
+  'Alle Klassen': 'Todos los cursos',
+  'Klasse': 'Curso',
+  'Formel suchen (z. B. Pythagoras, Dichte, pH)': 'Buscar fórmula (p. ej. Pitágoras, densidad, pH)',
+  'Nichts gefunden.': 'No se encontró nada.',
+  'Zum Nachschlagen und Wiederholen. Maßgeblich ist immer die Formelsammlung, die in deiner Prüfung erlaubt ist.': 'Para consultar y repasar. Lo que cuenta es siempre el formulario permitido en tu examen.',
+
   // Einmaleins
   '1×1-Tabelle bis 20': 'Tabla de multiplicar hasta 20',
   'Einmaleins bis 20': 'Tablas de multiplicar hasta 20',

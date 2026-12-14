@@ -274,7 +274,7 @@ function homeView() {
     : `<div class="hint"><b>Als App aufs Handy:</b> Im Browser-Menü (⋮) „App installieren“ oder „Zum Startbildschirm hinzufügen“ wählen.</div>`;
   return busyBar() + `<section class="sec"><h2>Deine Themen</h2>${ts.length ? `<div class="grid">${ts.map(t => { const q = queue(t); return `<button class="tcard" data-a="open" data-id="${esc(t.id)}"><span class="tname">${esc(t.name)}</span><span class="tmeta">${t.cards.length} Karten · ${q.list.length} heute dran</span><span class="tex">${esc(examTxt(t))}</span></button>`; }).join('')}</div>`
   : '<p class="mut">Noch keine Themen. Lege unten dein erstes an – ein Skript als PDF, ein Foto deiner Notizen oder kopierter Text reicht.</p>'}
-<div class="tools"><button class="btn" data-a="pse">Periodensystem</button><button class="btn" data-a="mt">1×1-Tabelle bis 20</button><span class="btn filebtn">Thema aus Datei übernehmen<input type="file" id="topicfile" accept=".json,application/json"></span></div></section>
+<div class="tools"><button class="btn" data-a="pse">Periodensystem</button><button class="btn" data-a="mt">1×1-Tabelle bis 20</button><button class="btn" data-a="fs">Formelsammlung</button><span class="btn filebtn">Thema aus Datei übernehmen<input type="file" id="topicfile" accept=".json,application/json"></span></div></section>
 ${importsView()}<section class="sec"><h2>Neues Thema</h2><form id="newf" class="form">
 <label>Schulbuch <span class="mut small" style="font-weight:400">optional – ISBN eintippen oder Strichcode auf der Rückseite fotografieren</span>
 <div class="inrow isbnrow"><input type="text" id="isbn" inputmode="numeric" placeholder="978-3-…" autocomplete="off" style="flex:1"><button type="button" class="btn" data-a="isbn">Suchen</button><span class="btn filebtn">Strichcode<input type="file" id="isbncam" accept="image/*" capture="environment"></span></div></label>
@@ -372,6 +372,30 @@ ${sel ? `<div class="eldetail"><div class="el c-${sel[6]}"><small>${sel[0]}</sma
 <div class="pse-wrap"><div class="pse">${PSE.map(cell).join('')}<div class="gap" style="grid-row:8"></div></div></div>
 <div class="legend">${Object.entries(CAT).map(([k,v]) => `<span><i class="c-${k}"></i>${v}</span>`).join('')}</div></div>`;
 }
+/* ---------- Formelsammlung */
+let FS = null; const FSV = {fach:'Mathe', stufe:'', q:''};
+const STUFEN = ['5–6', '7–8', '9–10', '11–13'];
+async function loadFs() { if (!FS) { try { FS = await (await fetch('/static/formeln.json?v=1')).json(); } catch (e) { FS = []; } } return FS; }
+function fsView() {
+  const head = `<div class="thead"><button class="back" data-a="home">← Zurück</button><h2>Formelsammlung</h2></div><div class="pane">`;
+  if (!FS) { loadFs().then(render); return head + '<p class="mut">Lädt …</p></div>'; }
+  const q = FSV.q.trim().toLowerCase();
+  const list = FS.filter(f => (q ? true : f[0] === FSV.fach) && (!FSV.stufe || f[1] === FSV.stufe) && (!q || (f[2] + ' ' + f[3] + ' ' + f[4] + ' ' + f[5]).toLowerCase().includes(q)));
+  const FK = {m:'Mathe', p:'Physik', c:'Chemie'}, tabs = Object.entries(FK).map(([k, x]) => `<button data-a="fsfach" data-k="${k}" class="${!q && FSV.fach === x ? 'on' : ''}">${x}</button>`).join('');
+  const chips = ['', ...STUFEN].map(x => `<button class="mtchip fschip${FSV.stufe === x ? ' on' : ''}" data-a="fsstufe" data-k="${x}">${x ? 'Klasse ' + x : 'Alle Klassen'}</button>`).join('');
+  let body = '', lastS = '', lastT = '';
+  for (const f of list) {
+    const sk = (q ? f[0] + ' · ' : '') + f[1];
+    if (sk !== lastS) { body += `<h3 class="fsst">${q ? f[0] + ' · ' : ''}Klasse ${f[1]}</h3>`; lastS = sk; lastT = ''; }
+    if (f[2] !== lastT) { body += `<h4 class="fsth">${esc(f[2])}</h4>`; lastT = f[2]; }
+    body += `<div class="fsrow"><span class="fsn">${esc(f[3])}</span><span class="fsf">${esc(f[4])}</span>${f[5] ? `<span class="fsno">${esc(f[5])}</span>` : ''}</div>`;
+  }
+  return head + `<nav class="tabs" style="margin:0 0 12px">${tabs}</nav><div class="fschips">${chips}</div>
+<input class="search" id="fsq" type="search" placeholder="Formel suchen (z. B. Pythagoras, Dichte, pH)" value="${esc(FSV.q)}">
+${list.length ? body : '<p class="mut">Nichts gefunden.</p>'}
+<p class="mut small" style="margin-top:22px">Zum Nachschlagen und Wiederholen. Maßgeblich ist immer die Formelsammlung, die in deiner Prüfung erlaubt ist.</p></div>`;
+}
+
 /* ---------- Einmaleins bis 20 */
 const MT = {sel:null, rows:new Set([2,3,4,5,6,7,8,9,10]), upto:10, q:null};
 function mtNew() {
@@ -467,7 +491,7 @@ function render() {
   whoBar();
   if (!S.me) { app.innerHTML = tr(loginView()); return; }
   const t = cur();
-  app.innerHTML = tr(S.view === 'pse' ? pseView() : S.view === 'mt' ? mtView() : S.view === 'konto' ? kontoView() : t ? topicView(t) : homeView());
+  app.innerHTML = tr(S.view === 'pse' ? pseView() : S.view === 'mt' ? mtView() : S.view === 'fs' ? fsView() : S.view === 'konto' ? kontoView() : t ? topicView(t) : homeView());
 }
 
 /* ---------- Aktionen */
@@ -487,6 +511,9 @@ document.addEventListener('click', e => {
   else if (a === 'home') { podStop(); clearScan(); S.cur = null; S.view = 'home'; render(); scrollTo(0,0); }
   else if (a === 'konto') { podStop(); S.cur = null; S.view = 'konto'; S.uDel = null; refreshMe().then(render); render(); }
   else if (a === 'pse') { S.view = 'pse'; render(); scrollTo(0,0); }
+  else if (a === 'fs') { S.view = 'fs'; render(); scrollTo(0,0); }
+  else if (a === 'fsfach') { FSV.fach = {m:'Mathe', p:'Physik', c:'Chemie'}[b.dataset.k]; FSV.q = ''; render(); }
+  else if (a === 'fsstufe') { FSV.stufe = b.dataset.k; render(); }
   else if (a === 'mt') { S.view = 'mt'; MT.q = null; render(); scrollTo(0,0); }
   else if (a === 'mtcell') { const r = +b.dataset.r, c = +b.dataset.c; MT.sel = MT.sel && MT.sel[0] === r && MT.sel[1] === c ? null : [r, c]; render(); }
   else if (a === 'mtrow') { const r = +b.dataset.r; MT.sel = MT.sel && MT.sel[0] === r && !MT.sel[1] ? null : [r, 0]; render(); }
@@ -550,7 +577,7 @@ document.addEventListener('change', async e => {
     try { const r = await api('/api/import', {method:'POST', body:fd}); t.cards.push(...r.cards); await save(t); flash(r.cards.length + ' Karten importiert.'); } catch (err) { flash(err.message); }
     S.busy = ''; render(); }
 });
-document.addEventListener('input', e => { if (e.target.id === 'tin') { S.tdraft = e.target.value; return; } if (e.target.id === 'pq') { S.pq = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#pq'); n.focus(); try { n.setSelectionRange(pos, pos); } catch (er) {} } });
+document.addEventListener('input', e => { if (e.target.id === 'tin') { S.tdraft = e.target.value; return; } if (e.target.id === 'fsq') { FSV.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#fsq'); n.focus(); try { n.setSelectionRange(pos, pos); } catch (er) {} return; } if (e.target.id === 'pq') { S.pq = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#pq'); n.focus(); try { n.setSelectionRange(pos, pos); } catch (er) {} } });
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, t = cur();
   if (f.id === 'loginf') { const btn = f.querySelector('button'); btn.disabled = true;
