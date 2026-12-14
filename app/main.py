@@ -609,10 +609,10 @@ class TranslateReq(BaseModel):
 
 @app.post("/api/ai/translate")
 def ai_translate(body: TranslateReq, u=Depends(current_user)):
-    texts = [str(x)[:3000] for x in body.texts]
+    texts = [str(x)[:8000] for x in body.texts]
     if not texts:
         return {"texts": []}
-    if len(texts) > 80 or body.lang not in LANG_NAMES:
+    if len(texts) > 80 or sum(map(len, texts)) > 30000 or body.lang not in LANG_NAMES:
         raise HTTPException(400, "Zu viele Texte auf einmal")
     count_use(u["id"])
     arr = ask_json(f"""Übersetze jeden Text der JSON-Liste unten ins {LANG_NAMES[body.lang]}. Es ist schulischer Lernstoff: Bedeutung genau erhalten, Fachbegriffe korrekt und schülergerecht übersetzen. Formeln, Zahlen, Einheiten und Abschnittskennungen wie S3 oder [S3] unverändert lassen. Leere Texte bleiben leer.

@@ -22,7 +22,8 @@ function tr(s) {
   if (LANG === 'de' || !window.LL_ES || !dictRe()) return s.replace(/[\uE000\uE001]/g, '');
   return s.split(/(\uE000[\s\S]*?\uE001)/).map(part => part.charCodeAt(0) === 0xE000 ? part.slice(1, -1) : part.replace(dictRe(), m => window.LL_ES[m] ?? m)).join('').replace(/[\uE000\uE001]/g, '');
 }
-function setLang(l) { LANG = l; try { localStorage.setItem('lk-lang', l); if (S.me) localStorage.setItem('lk-lang-' + S.me.id, l); } catch (e) {} applyStatic(); render(); }
+function setLang(l) { LANG = l; try { localStorage.setItem('lk-lang', l); if (S.me) localStorage.setItem('lk-lang-' + S.me.id, l); } catch (e) {} applyStatic(); render(); trAll(); }
+async function trAll() { const c = cur(); if (c) await ensureTr(c); for (const t of S.topics) if (t !== c) await ensureTr(t); }
 function applyStatic() { document.documentElement.lang = LANG; const p = document.querySelector('header.top p'); if (p) { p.dataset.de = p.dataset.de || p.textContent; p.textContent = tr(p.dataset.de); } }
 const DAY = 864e5, MAXTXT = 400000;
 const S = {me:null, users:[], topics:[], cur:null, view:'home', tab:'lernen', busy:'', rev:{id:null,shown:false}, early:false,
@@ -125,37 +126,51 @@ async function genCards(t) {
       const r = await api('/api/ai/cards', {method:'POST', json:{topic_id:t.id, lang:LANG, start:st, count:4}});
       t.cards.push(...r.cards); t.gen = r.next; await save(t);
     }
-    flash(t.cards.length + ' Karten bereit.');
+    flash(t.cards.length + ' Karten bereit.'); ensureTr(t);
   } catch (e) { flash(e.message + ' Bisher erstellte Karten sind gespeichert.'); }
   S.busy = ''; render();
 }
-async function aiTask(t, label, fn) { S.busy = label; render(); try { await fn(); } catch (e) { flash(e.message); } S.busy = ''; render(); }
+async function aiTask(t, label, fn) { S.busy = label; render(); try { await fn(); } catch (e) { flash(e.message); } S.busy = ''; render(); ensureTr(t); }
 const genQuiz = t => aiTask(t, 'Quizfragen werden erstellt …', async () => { const r = await api('/api/ai/quiz', {method:'POST', json:{topic_id:t.id, lang:LANG}}); t.quiz.push(...r.quiz); await save(t); flash(r.quiz.length + ' neue Quizfragen.'); });
 const genPod = t => aiTask(t, 'Podcast-Skript wird geschrieben …', async () => { podStop(); const r = await api('/api/ai/podcast', {method:'POST', json:{topic_id:t.id, lang:LANG}}); t.pod = r.pod; await save(t); });
 const genSheet = t => aiTask(t, 'Spickzettel wird erstellt …', async () => { const r = await api('/api/ai/sheet', {method:'POST', json:{topic_id:t.id, lang:LANG}}); t.sheet = r.sheet; await save(t); });
-/* Ganzes Thema in die gewählte Sprache übersetzen (als neue Kopie; Zitate bleiben im Original) */
-async function translateTopic(t) {
-  const target = LANG;
-  await aiTask(t, 'Thema wird übersetzt …', async () => {
-    const nt = JSON.parse(JSON.stringify(clean(t))), texts = [], slots = [];
-    const add = (o, k) => { if (o && o[k] != null && String(o[k]).trim()) { texts.push(String(o[k])); slots.push([o, k]); } };
-    add(nt, 'name');
-    nt.cards = (nt.cards || []).map(c => ({id:rid(), q:c.q, a:c.a, src:c.src, quote:c.quote, ok:!!c.ok}));
-    nt.cards.forEach(c => { add(c, 'q'); add(c, 'a'); });
-    (nt.quiz || []).forEach(q => { add(q, 'q'); add(q, 'explain'); (q.options || []).forEach((o, i) => add(q.options, i)); });
-    (nt.sheet || []).forEach(g => { add(g, 'title'); (g.items || []).forEach(i => { add(i, 'term'); add(i, 'fact'); add(i, 'note'); }); });
-    (nt.pod || []).forEach(l => add(l, 'text'));
-    for (let i = 0; i < texts.length; i += 60) {
-      S.busy = 'Thema wird übersetzt …' + ' ' + Math.min(100, Math.round(i / texts.length * 100)) + ' %'; renderBusy();
-      const r = await api('/api/ai/translate', {method:'POST', json:{texts:texts.slice(i, i + 60), lang:target}});
-      r.texts.forEach((x, k) => { const [o, key] = slots[i + k]; o[key] = x; });
+/* ---------- Inhalte in der aktiven Sprache: Übersetzung wird im Thema gespeichert (t.i18n), Lernstand bleibt */
+const ov = t => (LANG !== tlang(t) && t.i18n && t.i18n[LANG]) || null;
+const dispLang = t => ov(t) ? LANG : tlang(t);
+const nm = t => { const o = ov(t); return o && o.name && o.nameSrc === t.name ? o.name : t.name; };
+const cx = (t, c) => { const o = ov(t), r = o && o.c && o.c[c.id]; return r && r.s === c.q + '\n' + c.a ? {q:r.q || c.q, a:r.a || c.a, quote:r.quote || c.quote} : c; };
+const qx = (t, q) => { const o = ov(t), r = o && o.z && o.z[q.id]; return r && r.s === q.q ? {...q, q:r.q || q.q, explain:r.e || q.explain, options:q.options.map((x, i) => (r.o && r.o[i]) || x)} : q; };
+const sx = t => { const o = ov(t); return o && o.sheet && o.sheetSrc === JSON.stringify(t.sheet) ? o.sheet : t.sheet; };
+const px = t => { const o = ov(t); return o && o.pod && o.podSrc === JSON.stringify(t.pod) ? o.pod : t.pod; };
+const chx = (t, c) => { const o = ov(t), r = o && o.ch && o.ch[c.id]; return r && r.s === c.t.length + ':' + c.t.slice(0, 60) ? r.t : c.t; };
+let TRBUSY = false;
+async function ensureTr(t) {
+  const L2 = LANG; if (TRBUSY || !t || L2 === tlang(t) || !S.me || !S.me.ai || S.offline) return;
+  t.i18n = t.i18n || {}; const o = t.i18n[L2] = t.i18n[L2] || {}; o.c = o.c || {}; o.z = o.z || {}; o.ch = o.ch || {};
+  const jobs = [], need = (txt, set) => { if (txt != null && String(txt).trim()) jobs.push([String(txt), set]); };
+  if (o.nameSrc !== t.name) { const src = t.name; need(src, v => { o.name = v; o.nameSrc = src; }); }
+  for (const c of t.cards) { const k = c.q + '\n' + c.a; if (o.c[c.id] && o.c[c.id].s === k) continue; const r = {s:k}; need(c.q, v => r.q = v); need(c.a, v => r.a = v); need(c.quote, v => r.quote = v); jobs.push(['', () => { o.c[c.id] = r; }]); }
+  for (const q of t.quiz) { if (o.z[q.id] && o.z[q.id].s === q.q) continue; const r = {s:q.q, o:[]}; need(q.q, v => r.q = v); need(q.explain, v => r.e = v); (q.options || []).forEach((x, i) => need(x, v => r.o[i] = v)); jobs.push(['', () => { o.z[q.id] = r; }]); }
+  if (t.sheet && o.sheetSrc !== JSON.stringify(t.sheet)) { const src = JSON.stringify(t.sheet), sh = JSON.parse(src);
+    sh.forEach(g => { need(g.title, v => g.title = v); (g.items || []).forEach(i => { need(i.term, v => i.term = v); need(i.fact, v => i.fact = v); need(i.note, v => i.note = v); }); });
+    jobs.push(['', () => { o.sheet = sh; o.sheetSrc = src; }]); }
+  if (t.pod && o.podSrc !== JSON.stringify(t.pod)) { const src = JSON.stringify(t.pod), pd = JSON.parse(src); pd.forEach(l => need(l.text, v => l.text = v)); jobs.push(['', () => { o.pod = pd; o.podSrc = src; }]); }
+  for (const c of t.chunks) { const k = c.t.length + ':' + c.t.slice(0, 60); if (o.ch[c.id] && o.ch[c.id].s === k) continue; need(c.t, v => { o.ch[c.id] = {s:k, t:v}; }); }
+  const work = jobs.filter(j => j[0]); if (!work.length) { jobs.forEach(j => j[1]()); return; }
+  TRBUSY = true; const total = work.length; let done = 0;
+  try {
+    let i = 0;
+    while (i < jobs.length) {
+      const batch = []; let chars = 0;
+      while (i < jobs.length && batch.length < 50 && (chars < 7000 || !batch.length)) { const j = jobs[i++]; if (j[0]) { batch.push(j); chars += j[0].length; } else if (!batch.length) j[1](); else { batch.push(j); } }
+      const texts = batch.filter(j => j[0]);
+      if (texts.length) { S.busy = 'Inhalt wird übersetzt …' + ' ' + Math.round(done / total * 100) + ' %'; renderBusy(); if (!$('#busy')) render();
+        const r = await api('/api/ai/translate', {method:'POST', json:{texts:texts.map(j => j[0]), lang:L2}}); r.texts.forEach((x, k) => texts[k][1](x)); done += texts.length; }
+      batch.filter(j => !j[0]).forEach(j => j[1]());
     }
-    Object.assign(nt, {id:'t-' + Date.now().toString(36) + rid().slice(0,4), lang:target, created:Date.now(), gen:(nt.chunks || []).length});
-    delete nt.from; delete nt.importId; delete nt.updated;
-    S.topics.unshift(nt); await save(nt);
-    S.cur = nt.id; S.view = 'topic'; S.tab = 'lernen'; S.rev = {id:null, shown:false};
-    flash(target === 'es' ? 'Übersetzung fertig – das spanische Thema steht in deinen Themen.' : 'Übersetzung fertig – das deutsche Thema steht in deinen Themen.');
-  });
+    await save(t);
+  } catch (e) { flash(e.message); }
+  TRBUSY = false; S.busy = ''; if (LANG === L2) render();
 }
 async function tutorSend(t, text) {
   const ch = S.chats[t.id] || (S.chats[t.id] = []);
@@ -184,12 +199,13 @@ function podStop() { if (synth) synth.cancel(); S.podPlaying = false; S.podLine 
 function podPlay(t) {
   if (!synth) return;
   if (S.podPlaying) { podStop(); return; }
-  synth.cancel(); const vv = voices(tlang(t)); S.podPlaying = true; const b = $('#pbtn'); if (b) b.textContent = tr('Stopp');
-  t.pod.forEach((l, i) => {
-    const u = new SpeechSynthesisUtterance(l.text); u.lang = SPK[tlang(t)] || 'de-DE'; u.rate = S.rate;
+  synth.cancel(); const vv = voices(dispLang(t)); S.podPlaying = true; const b = $('#pbtn'); if (b) b.textContent = tr('Stopp');
+  const pod = px(t);
+  pod.forEach((l, i) => {
+    const u = new SpeechSynthesisUtterance(l.text); u.lang = SPK[dispLang(t)] || 'de-DE'; u.rate = S.rate;
     const v = vv[l.who]; if (v) u.voice = v; if (vv.same) u.pitch = l.who === 'Lena' ? 1.15 : 0.85;
     u.onstart = () => { S.podLine = i; document.querySelectorAll('.pl.on').forEach(x => x.classList.remove('on')); const el = document.getElementById('pl'+i); if (el) { el.classList.add('on'); el.scrollIntoView({block:'nearest'}); } };
-    if (i === t.pod.length - 1) u.onend = () => podStop();
+    if (i === pod.length - 1) u.onend = () => podStop();
     synth.speak(u);
   });
 }
@@ -197,9 +213,11 @@ function speak(text, lang = 'de') { if (!synth) return; synth.cancel(); const u 
 if (synth) synth.onvoiceschanged = () => {};
 
 /* ---------- Periodensystem */
-let PSE = null;
+let PSE = null, PSE_ES = null;
 const CAT = {nm:'Nichtmetall', ng:'Edelgas', hal:'Halogen', am:'Alkalimetall', aem:'Erdalkalimetall', tm:'Übergangsmetall', pm:'Metall (Hauptgruppe)', met:'Halbmetall', lan:'Lanthanoid', act:'Actinoid'};
-async function loadPse() { if (!PSE) { try { PSE = await (await fetch('/static/pse.json')).json(); } catch (e) { PSE = []; } } return PSE; }
+async function loadPse() { if (!PSE) { try { PSE = await (await fetch('/static/pse.json')).json(); } catch (e) { PSE = []; } }
+  if (LANG === 'es' && !PSE_ES) { try { PSE_ES = await (await fetch('/static/pse-es.json?v=1')).json(); } catch (e) { PSE_ES = []; } } return PSE; }
+const elName = e => LANG === 'es' && PSE_ES && PSE_ES[e[0] - 1] ? PSE_ES[e[0] - 1] : e[2];
 
 /* ---------- Ansicht */
 let tt = 0; function flash(m) { const el = $('#toast'); el.textContent = tr(m); el.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('on'), 6500); }
@@ -272,7 +290,7 @@ function homeView() {
   const install = standalone() ? '' : S.installEvt ? `<div class="hint">Lernlotse als App installieren? <button class="btn pri" data-a="install" style="margin-left:8px">Installieren</button></div>`
     : isIOS() ? `<div class="hint"><b>Als App aufs iPhone:</b> In Safari unten auf „Teilen“ tippen, dann „Zum Home-Bildschirm“.</div>`
     : `<div class="hint"><b>Als App aufs Handy:</b> Im Browser-Menü (⋮) „App installieren“ oder „Zum Startbildschirm hinzufügen“ wählen.</div>`;
-  return busyBar() + `<section class="sec"><h2>Deine Themen</h2>${ts.length ? `<div class="grid">${ts.map(t => { const q = queue(t); return `<button class="tcard" data-a="open" data-id="${esc(t.id)}"><span class="tname">${esc(t.name)}</span><span class="tmeta">${t.cards.length} Karten · ${q.list.length} heute dran</span><span class="tex">${esc(examTxt(t))}</span></button>`; }).join('')}</div>`
+  return busyBar() + `<section class="sec"><h2>Deine Themen</h2>${ts.length ? `<div class="grid">${ts.map(t => { const q = queue(t); return `<button class="tcard" data-a="open" data-id="${esc(t.id)}"><span class="tname">${esc(nm(t))}</span><span class="tmeta">${t.cards.length} Karten · ${q.list.length} heute dran</span><span class="tex">${esc(examTxt(t))}</span></button>`; }).join('')}</div>`
   : '<p class="mut">Noch keine Themen. Lege unten dein erstes an – ein Skript als PDF, ein Foto deiner Notizen oder kopierter Text reicht.</p>'}
 <div class="tools"><button class="btn" data-a="pse">Periodensystem</button><button class="btn" data-a="mt">1×1-Tabelle bis 20</button><button class="btn" data-a="fs">Formelsammlung</button><span class="btn filebtn">Thema aus Datei übernehmen<input type="file" id="topicfile" accept=".json,application/json"></span></div></section>
 ${importsView()}<section class="sec"><h2>Neues Thema</h2><form id="newf" class="form">
@@ -292,7 +310,7 @@ const TABS = [['lernen','Lernen'],['quiz','Quiz'],['tutor','Tutor'],['podcast','
 function topicView(t) {
   const q = queue(t), learned = t.cards.filter(c => c.reps).length, ok = t.cards.filter(c => c.ok).length, withQ = t.cards.filter(c => c.quote).length;
   const body = {lernen:lernView, quiz:quizView, tutor:tutorView, podcast:podView, sheet:sheetView, plan:planView, karten:kartenView, quelle:quelleView}[S.tab](t);
-  return `<div class="thead"><button class="back" data-a="home">← Alle Themen</button><h2>${esc(t.name)}</h2>${t.from ? `<p class="from mut">Geteilt von ${esc(t.from)}</p>` : ''}${t.book ? `<p class="from mut">Buch: ${esc(t.book.title)} · ISBN ${esc(t.book.isbn)}</p>` : ''}
+  return `<div class="thead"><button class="back" data-a="home">← Alle Themen</button><h2>${esc(nm(t))}</h2>${t.from ? `<p class="from mut">Geteilt von ${esc(t.from)}</p>` : ''}${t.book ? `<p class="from mut">Buch: ${esc(t.book.title)} · ISBN ${esc(t.book.isbn)}</p>` : ''}
 <div class="stats"><span><b>${q.list.length}</b> heute dran</span><span><b>${learned}</b>/${t.cards.length} gelernt</span>${withQ ? `<span><b>${Math.round(ok/withQ*100)} %</b> Belege geprüft</span>` : ''}<span>${esc(examTxt(t))}</span><button class="btn addpg" data-a="addpg">＋ Seiten hinzufügen</button></div>
 <nav class="tabs">${TABS.map(([k,l]) => `<button data-a="tab" data-k="${k}" class="${S.tab === k ? 'on' : ''}">${l}</button>`).join('')}</nav></div>${busyBar()}<div class="pane">${body}</div>`;
 }
@@ -304,17 +322,18 @@ function lernView(t) {
   if (!c || !q.list.includes(c)) { c = q.list[0]; S.rev = {id: c ? c.id : null, shown:false}; }
   if (!c) { const soon = t.cards.filter(x => x.reps && x.due <= Date.now() + 20*6e4).length, nxt = t.cards.filter(x => x.reps).sort((a,b) => a.due - b.due)[0];
     return `<div class="done"><h3>Für heute geschafft.</h3><p class="mut">${nxt ? 'Nächste Wiederholung: ' + esc(new Date(nxt.due).toLocaleString(LOC(), {weekday:'long', hour:'2-digit', minute:'2-digit'})) + '.' : ''} Neue Karten verteilt der Lernplan auf die Tage bis zur Prüfung.</p>${soon ? `<button class="btn" data-a="early">${soon} Karten aus dieser Runde jetzt wiederholen</button>` : ''} ${genMore(t)}</div>`; }
+  const d = cx(t, c);
   return `<p class="lcount mut small">${q.due.length} Wiederholungen · ${q.fresh.length} neue Karten</p>
-<article class="icard"><div class="ihead"><span>${c.reps ? 'Wiederholung' : 'Neue Karte'}${c.src ? ' · ' + esc(c.src) : ''}</span>${synth ? `<button data-a="say">Vorlesen</button>` : ''}</div><h3 class="iq">${esc(c.q)}</h3>
+<article class="icard"><div class="ihead"><span>${c.reps ? 'Wiederholung' : 'Neue Karte'}${c.src ? ' · ' + esc(c.src) : ''}</span>${synth ? `<button data-a="say">Vorlesen</button>` : ''}</div><h3 class="iq">${esc(d.q)}</h3>
 <p class="said" id="said" ${S.rev.said || V.on === 'card' ? '' : 'hidden'}>${S.rev.said ? esc(S.rev.said) : 'Sprich jetzt deine Antwort …'}</p>
-${S.rev.shown ? `${S.rev.said ? '<p class="small mut" style="margin:10px 0 0">Richtige Antwort:</p>' : ''}<div class="ia">${esc(c.a)}</div>${c.quote ? quoteBox(c.src, c.quote, c.ok) : ''}` : ''}</article>
+${S.rev.shown ? `${S.rev.said ? '<p class="small mut" style="margin:10px 0 0">Richtige Antwort:</p>' : ''}<div class="ia">${esc(d.a)}</div>${c.quote ? quoteBox(c.src, d.quote, c.ok) : ''}` : ''}</article>
 ${S.rev.shown ? `<div class="grades">${['Nochmal','Schwer','Gut','Leicht'].map((l,i) => `<button class="btn g${i+1}" data-a="grade" data-g="${i+1}"><b>${l}</b><span>${ivl(t,c,i+1)}</span></button>`).join('')}</div>` : `<div class="showrow">${micBtn('card')}<button class="btn pri big" data-a="show">Antwort zeigen</button></div>`}`;
 }
 function quizView(t) {
   const z = S.qz && S.qz.tid === t.id ? S.qz : null;
   if (!z) return `<p>${t.quiz.length} Fragen im Pool. Ein Durchgang zieht bis zu 10 davon zufällig.</p><div class="acts"><button class="btn pri" data-a="qstart" ${t.quiz.length ? '' : 'disabled'}>Quiz starten</button><button class="btn" data-a="qgen" ${S.busy ? 'disabled' : ''}>8 neue Fragen erzeugen</button></div>`;
   if (z.i >= z.items.length) return `<div class="done"><h3>${z.score} von ${z.items.length} richtig</h3><p class="mut">${z.score/z.items.length >= .8 ? 'Sitzt gut.' : 'Schau dir bei den falschen Fragen die Belege an.'}</p><div class="acts" style="justify-content:center"><button class="btn pri" data-a="qstart">Neuer Durchgang</button><button class="btn" data-a="qend">Fertig</button></div></div>`;
-  const q = t.quiz.find(x => x.id === z.items[z.i]); if (!q) { z.i++; return quizView(t); }
+  const q0 = t.quiz.find(x => x.id === z.items[z.i]); if (!q0) { z.i++; return quizView(t); } const q = qx(t, q0);
   return `<p class="mut small">Frage ${z.i+1} von ${z.items.length} · ${z.score} richtig</p><article class="icard" style="min-height:0"><h3 class="iq" style="margin-top:0">${esc(q.q)}</h3></article>
 ${q.options.map((o,i) => `<button class="opt ${z.pick == null ? '' : i === q.correct ? 'right' : i === z.pick ? 'wrong' : ''}" data-a="qpick" data-i="${i}" ${z.pick == null ? '' : 'disabled'}>${esc(o)}</button>`).join('')}
 ${z.pick == null ? '' : `<p style="margin:14px 0 0"><b>${z.pick === q.correct ? 'Richtig.' : 'Nicht ganz.'}</b> ${esc(q.explain)}</p>${q.quote ? quoteBox(q.src, q.quote, q.ok) : ''}<button class="btn pri big" data-a="qnext">Weiter</button>`}`;
@@ -331,12 +350,12 @@ function podView(t) {
   return `<div class="acts">${synth ? `<button class="btn pri" data-a="pplay" id="pbtn">${S.podPlaying ? 'Stopp' : 'Abspielen'}</button>
 <label class="btn" style="display:inline-flex;align-items:center;gap:8px;font-weight:500">Tempo <select data-a="rate" id="rate">${[0.8,0.9,1,1.15,1.3].map(r => `<option value="${r}" ${S.rate === r ? 'selected' : ''}>${String(r).replace('.', ',')}×</option>`).join('')}</select></label>` : '<span class="mut small">Vorlesen wird von diesem Browser nicht unterstützt – das Skript kannst du lesen.</span>'}
 <button class="btn" data-a="pgen" ${S.busy ? 'disabled' : ''}>Neu erstellen</button></div>
-<div class="pod">${t.pod.map((l,i) => `<div class="pl ${S.podLine === i && S.podPlaying ? 'on' : ''}" id="pl${i}"><b>${esc(l.who)}</b> ${esc(l.text)}</div>`).join('')}</div>`;
+<div class="pod">${px(t).map((l,i) => `<div class="pl ${S.podLine === i && S.podPlaying ? 'on' : ''}" id="pl${i}"><b>${esc(l.who)}</b> ${esc(l.text)}</div>`).join('')}</div>`;
 }
 function sheetView(t) {
   if (!t.sheet) return `<p>Alle Formeln, Definitionen und Kernfakten deines Materials auf einer Seite – zum Auswendiglernen kurz vor der Prüfung.</p><button class="btn pri" data-a="sgen" ${S.busy ? 'disabled' : ''}>Spickzettel erstellen</button>`;
   return `<div class="acts" style="margin:0 0 16px"><button class="btn" data-a="scopy">Als Text kopieren</button><button class="btn" data-a="sgen" ${S.busy ? 'disabled' : ''}>Neu erstellen</button></div>
-<div class="sheet">${t.sheet.map(g => `<h3>${esc(g.title)}</h3>${g.items.map(i => `<div class="srow"><span class="mut">${esc(i.term)}</span><span class="f">${esc(i.fact)}</span>${i.note || i.src ? `<span class="n">${esc(i.note)}${i.src ? ` · <button class="lnk" data-a="src" data-s="${esc(i.src)}">${esc(i.src)}</button>` : ''}</span>` : ''}</div>`).join('')}`).join('')}</div>`;
+<div class="sheet">${sx(t).map(g => `<h3>${esc(g.title)}</h3>${g.items.map(i => `<div class="srow"><span class="mut">${esc(i.term)}</span><span class="f">${esc(i.fact)}</span>${i.note || i.src ? `<span class="n">${esc(i.note)}${i.src ? ` · <button class="lnk" data-a="src" data-s="${esc(i.src)}">${esc(i.src)}</button>` : ''}</span>` : ''}</div>`).join('')}`).join('')}</div>`;
 }
 function planView(t) {
   const dl = daysLeft(t), npd = newPerDay(t), newLeft = t.cards.filter(c => !c.reps).length, t0 = today0();
@@ -353,34 +372,35 @@ function kartenView(t) {
   const others = S.users.filter(u => u.id !== S.me.id);
   return `<div class="toolbar"><button class="btn ${S.cflt === 'all' ? 'pri' : ''}" data-a="cflt" data-k="all">Alle (${t.cards.length})</button><button class="btn ${S.cflt === 'bad' ? 'pri' : ''}" data-a="cflt" data-k="bad">Beleg prüfen (${t.cards.filter(c => c.quote && !c.ok).length})</button><button class="btn" data-a="cadd">Karte hinzufügen</button>
 <span class="btn filebtn">Importieren (Anki/CSV)<input type="file" id="imp" accept=".apkg,.colpkg,.csv,.txt,.tsv"></span>${genMore(t)}</div>
-<div class="clist">${S.edit === 'new' ? editForm({q:'', a:''}) : ''}${list.slice(0, S.climit || 200).map(c => S.edit === c.id ? editForm(c) : `<div class="ci"><span class="chip">${c.src ? esc(c.src) : 'eigene'}</span>${c.quote ? `<span class="chip ${c.ok ? 'ok' : 'bad'}">${c.ok ? 'Beleg geprüft' : 'Beleg prüfen'}</span>` : ''}<p><b>${esc(c.q)}</b></p><p>${esc(c.a)}</p>${c.quote ? `<p class="mut small">„${esc(c.quote)}“</p>` : ''}<div class="acts"><button class="btn" data-a="cedit" data-id="${esc(c.id)}">Bearbeiten</button><button class="btn" data-a="cdel" data-id="${esc(c.id)}">Löschen</button>${c.src ? `<button class="btn" data-a="src" data-s="${esc(c.src)}">Quelle</button>` : ''}</div></div>`).join('')}</div>
+<div class="clist">${S.edit === 'new' ? editForm({q:'', a:''}) : ''}${list.slice(0, S.climit || 200).map(c => S.edit === c.id ? editForm(c) : `<div class="ci"><span class="chip">${c.src ? esc(c.src) : 'eigene'}</span>${c.quote ? `<span class="chip ${c.ok ? 'ok' : 'bad'}">${c.ok ? 'Beleg geprüft' : 'Beleg prüfen'}</span>` : ''}<p><b>${esc(cx(t, c).q)}</b></p><p>${esc(cx(t, c).a)}</p>${c.quote ? `<p class="mut small">„${esc(cx(t, c).quote)}“</p>` : ''}<div class="acts"><button class="btn" data-a="cedit" data-id="${esc(c.id)}">Bearbeiten</button><button class="btn" data-a="cdel" data-id="${esc(c.id)}">Löschen</button>${c.src ? `<button class="btn" data-a="src" data-s="${esc(c.src)}">Quelle</button>` : ''}</div></div>`).join('')}</div>
 ${list.length > (S.climit || 200) ? `<button class="btn big" data-a="cmore">Weitere ${list.length - (S.climit || 200)} Karten zeigen</button>` : ''}
 ${others.length ? `<form id="shf" class="form" style="margin-top:28px"><label>Thema an ein Familienmitglied geben<select name="to">${others.map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select></label><p class="mut small" style="margin:0">Die Person bekommt eine eigene Kopie mit Material und Karten und lernt mit eigenem Fortschritt.</p><button class="btn">Kopie senden</button></form>` : ''}
-${tlang(t) !== LANG ? `<div class="form" style="margin-top:28px"><b>${LANG === 'es' ? 'Thema auf Spanisch übersetzen' : 'Thema auf Deutsch übersetzen'}</b><p class="mut small" style="margin:0">${LANG === 'es' ? 'Erstellt eine spanische Kopie dieses Themas mit allen Karten, Quizfragen, Spickzettel und Podcast. Die Zitate bleiben im Original.' : 'Erstellt eine deutsche Kopie dieses Themas mit allen Karten, Quizfragen, Spickzettel und Podcast. Die Zitate bleiben im Original.'}</p><button class="btn pri" data-a="trans" ${S.busy ? 'disabled' : ''}>${LANG === 'es' ? 'Thema auf Spanisch übersetzen' : 'Thema auf Deutsch übersetzen'}</button></div>` : ''}
 <div class="acts" style="margin-top:28px"><button class="btn danger" data-a="tdel">${S.delArm === t.id ? 'Wirklich löschen? Nochmal tippen' : 'Ganzes Thema löschen'}</button></div>`;
 }
 const editForm = c => `<form class="ci ed" id="eform" data-id="${esc(c.id || 'new')}"><label class="small mut">Frage<textarea name="q" required>${esc(c.q)}</textarea></label><label class="small mut">Antwort<textarea name="a" required>${esc(c.a)}</textarea></label><div class="acts"><button class="btn pri">Speichern</button><button type="button" class="btn" data-a="ccancel">Abbrechen</button></div></form>`;
-function quelleView(t) { return (t.book ? bookCard(t.book, true) : '') + `<form id="addf" class="form" style="margin:14px 0 20px"><h3 style="font-size:19px;margin:0">Seiten zum Thema hinzufügen</h3><p class="mut small" style="margin:0">Fotografiere weitere Buchseiten oder lade Dateien hoch. Daraus entstehen neue Abschnitte und Karten – dein Lernstand bleibt erhalten.</p>${scanPanel()}<label>oder Dateien<input type="file" name="files" multiple accept=".pdf,.txt,.md,.docx,image/*"></label><button class="btn pri" ${S.busy ? 'disabled' : ''}>Zum Thema hinzufügen und Karten erstellen</button></form>` + (t.chunks.length ? `<p class="mut small">Dein Material in ${t.chunks.length} Abschnitten. Jede Karte verweist auf einen davon.</p>${t.chunks.map(c => `<div class="src ${S.hl === c.id ? 'hl' : ''}" id="src-${esc(c.id)}"><b>${esc(c.id)}</b>${esc(c.t)}</div>`).join('')}` : '<p class="mut">Dieses Thema hat noch kein Material.</p>'); }
+function quelleView(t) { return (t.book ? bookCard(t.book, true) : '') + `<form id="addf" class="form" style="margin:14px 0 20px"><h3 style="font-size:19px;margin:0">Seiten zum Thema hinzufügen</h3><p class="mut small" style="margin:0">Fotografiere weitere Buchseiten oder lade Dateien hoch. Daraus entstehen neue Abschnitte und Karten – dein Lernstand bleibt erhalten.</p>${scanPanel()}<label>oder Dateien<input type="file" name="files" multiple accept=".pdf,.txt,.md,.docx,image/*"></label><button class="btn pri" ${S.busy ? 'disabled' : ''}>Zum Thema hinzufügen und Karten erstellen</button></form>` + (t.chunks.length ? `<p class="mut small">Dein Material in ${t.chunks.length} Abschnitten. Jede Karte verweist auf einen davon.</p>${t.chunks.map(c => `<div class="src ${S.hl === c.id ? 'hl' : ''}" id="src-${esc(c.id)}"><b>${esc(c.id)}</b>${esc(chx(t, c))}</div>`).join('')}` : '<p class="mut">Dieses Thema hat noch kein Material.</p>'); }
 function pseView() {
-  if (!PSE) { loadPse().then(render); return '<p class="mut sec">Lädt …</p>'; }
-  const q = S.pq.trim().toLowerCase(), hit = e => !q || e[1].toLowerCase() === q || e[2].toLowerCase().includes(q) || String(e[0]) === q;
+  if (!PSE || (LANG === 'es' && !PSE_ES)) { loadPse().then(render); return '<p class="mut sec">Lädt …</p>'; }
+  const q = S.pq.trim().toLowerCase(), hit = e => !q || e[1].toLowerCase() === q || elName(e).toLowerCase().includes(q) || String(e[0]) === q;
   const sel = PSE.find(e => e[0] === S.el);
-  const cell = e => `<button class="el c-${e[6]} ${S.el === e[0] ? 'sel' : ''}" style="grid-row:${e[4]};grid-column:${e[5]};${hit(e) ? '' : 'opacity:.18'}" data-a="el" data-z="${e[0]}" aria-label="${esc(e[2])}"><small>${e[0]}</small><b>${esc(e[1])}</b></button>`;
+  const cell = e => `<button class="el c-${e[6]} ${S.el === e[0] ? 'sel' : ''}" style="grid-row:${e[4]};grid-column:${e[5]};${hit(e) ? '' : 'opacity:.18'}" data-a="el" data-z="${e[0]}" aria-label="${esc(elName(e))}"><small>${e[0]}</small><b>${esc(e[1])}</b></button>`;
   return `<div class="thead"><button class="back" data-a="home">← Zurück</button><h2>Periodensystem</h2></div><div class="pane">
-${sel ? `<div class="eldetail"><div class="el c-${sel[6]}"><small>${sel[0]}</small><b>${esc(sel[1])}</b></div><div><h3 style="font-size:24px">${esc(sel[2])}</h3><p style="margin:6px 0 0">Ordnungszahl ${sel[0]} · Atommasse ${sel[3] == null ? '–' : esc(String(sel[3]).replace('.', ','))} u<br>${CAT[sel[6]]} · ${sel[4] > 7 ? (sel[4] === 9 ? 'Periode 6' : 'Periode 7') : 'Periode ' + sel[4] + ', Gruppe ' + sel[5]}</p></div></div>` : '<p class="mut small">Tippe auf ein Element für Details.</p>'}
+${sel ? `<div class="eldetail"><div class="el c-${sel[6]}"><small>${sel[0]}</small><b>${esc(sel[1])}</b></div><div><h3 style="font-size:24px">${esc(elName(sel))}</h3><p style="margin:6px 0 0">Ordnungszahl ${sel[0]} · Atommasse ${sel[3] == null ? '–' : esc(String(sel[3]).replace('.', ','))} u<br>${CAT[sel[6]]} · ${sel[4] > 7 ? (sel[4] === 9 ? 'Periode 6' : 'Periode 7') : 'Periode ' + sel[4] + ', Gruppe ' + sel[5]}</p></div></div>` : '<p class="mut small">Tippe auf ein Element für Details.</p>'}
 <input class="search" id="pq" type="search" placeholder="Element suchen (Name, Symbol, Nummer)" value="${esc(S.pq)}">
 <div class="pse-wrap"><div class="pse">${PSE.map(cell).join('')}<div class="gap" style="grid-row:8"></div></div></div>
 <div class="legend">${Object.entries(CAT).map(([k,v]) => `<span><i class="c-${k}"></i>${v}</span>`).join('')}</div></div>`;
 }
 /* ---------- Formelsammlung */
-let FS = null; const FSV = {fach:'Mathe', stufe:'', q:''};
+let FS = null, FS_ES = null; const FSV = {fach:'Mathe', stufe:'', q:''};
 const STUFEN = ['5–6', '7–8', '9–10', '11–13'];
-async function loadFs() { if (!FS) { try { FS = await (await fetch('/static/formeln.json?v=1')).json(); } catch (e) { FS = []; } } return FS; }
+async function loadFs() { if (!FS) { try { FS = await (await fetch('/static/formeln.json?v=2')).json(); } catch (e) { FS = []; } }
+  if (LANG === 'es' && !FS_ES) { try { const es = await (await fetch('/static/formeln-es.json?v=1')).json(); FS_ES = es.length === FS.length ? es : []; } catch (e) { FS_ES = []; } } return FS; }
+const fsRow = (f, i) => LANG === 'es' && FS_ES && FS_ES[i] ? [f[0], f[1], ...FS_ES[i]] : f;
 function fsView() {
   const head = `<div class="thead"><button class="back" data-a="home">← Zurück</button><h2>Formelsammlung</h2></div><div class="pane">`;
-  if (!FS) { loadFs().then(render); return head + '<p class="mut">Lädt …</p></div>'; }
+  if (!FS || (LANG === 'es' && !FS_ES)) { loadFs().then(render); return head + '<p class="mut">Lädt …</p></div>'; }
   const q = FSV.q.trim().toLowerCase();
-  const list = FS.filter(f => (q ? true : f[0] === FSV.fach) && (!FSV.stufe || f[1] === FSV.stufe) && (!q || (f[2] + ' ' + f[3] + ' ' + f[4] + ' ' + f[5]).toLowerCase().includes(q)));
+  const list = FS.map(fsRow).filter(f => (q ? true : f[0] === FSV.fach) && (!FSV.stufe || f[1] === FSV.stufe) && (!q || (f[2] + ' ' + f[3] + ' ' + f[4] + ' ' + f[5]).toLowerCase().includes(q)));
   const FK = {m:'Mathe', p:'Physik', c:'Chemie'}, tabs = Object.entries(FK).map(([k, x]) => `<button data-a="fsfach" data-k="${k}" class="${!q && FSV.fach === x ? 'on' : ''}">${x}</button>`).join('');
   const chips = ['', ...STUFEN].map(x => `<button class="mtchip fschip${FSV.stufe === x ? ' on' : ''}" data-a="fsstufe" data-k="${x}">${x ? 'Klasse ' + x : 'Alle Klassen'}</button>`).join('');
   let body = '', lastS = '', lastT = '';
@@ -475,7 +495,7 @@ function voiceStart(target) {
   if (!SR) { flash(isIOS() ? 'Tipp ins Antwortfeld und nutze das Mikrofon auf der Tastatur.' : 'Dieser Browser kann keine Sprache erkennen. Bitte Chrome oder Safari nutzen.');
     if (target === 'tin') { const el = $('#tin'); if (el) el.focus(); } return; }
   voiceStop();
-  const r = new SR(); r.lang = SPK[tlang(cur())] || 'de-DE'; r.continuous = true; r.interimResults = true;
+  const r = new SR(); r.lang = SPK[cur() ? dispLang(cur()) : LANG] || 'de-DE'; r.continuous = true; r.interimResults = true;
   V.rec = r; V.on = target; V.fin = '';
   V.base = target === 'tin' ? (S.tdraft || '').trim() : '';
   r.onresult = ev => { let interim = '';
@@ -507,7 +527,7 @@ document.addEventListener('click', e => {
     const nt = JSON.parse(JSON.stringify(x)); nt.importId = x.id; nt.id = 't-' + Date.now().toString(36) + rid().slice(0,4); nt.created = Date.now(); nt.gen = (nt.chunks || []).length; nt.exam = nt.exam || ''; delete nt.desc;
     nt.cards = (nt.cards || []).map(c => ({id:rid(), q:c.q, a:c.a, src:c.src, quote:c.quote, ok:!!c.ok})); nt.quiz = nt.quiz || [];
     S.topics.unshift(nt); save(nt); S.cur = nt.id; S.view = 'topic'; S.tab = 'plan'; S.rev = {id:null, shown:false}; render(); scrollTo(0,0); flash('Übernommen. Trag jetzt deinen Prüfungstermin ein.'); }
-  else if (a === 'open') { S.cur = b.dataset.id; S.view = 'topic'; S.tab = 'lernen'; S.early = false; S.rev = {id:null, shown:false}; S.edit = null; S.delArm = null; S.hl = null; S.climit = 200; render(); scrollTo(0,0); }
+  else if (a === 'open') { S.cur = b.dataset.id; S.view = 'topic'; S.tab = 'lernen'; S.early = false; S.rev = {id:null, shown:false}; S.edit = null; S.delArm = null; S.hl = null; S.climit = 200; render(); scrollTo(0,0); ensureTr(cur()); }
   else if (a === 'home') { podStop(); clearScan(); S.cur = null; S.view = 'home'; render(); scrollTo(0,0); }
   else if (a === 'konto') { podStop(); S.cur = null; S.view = 'konto'; S.uDel = null; refreshMe().then(render); render(); }
   else if (a === 'pse') { S.view = 'pse'; render(); scrollTo(0,0); }
@@ -531,13 +551,12 @@ document.addEventListener('click', e => {
   else if (a === 'tab') { if (S.tab === 'podcast') podStop(); if (S.tab === 'quelle') clearScan(); S.tab = b.dataset.k; S.edit = null; S.delArm = null; render(); }
   else if (a === 'mic') { if (V.on === b.dataset.t) voiceStop(); else voiceStart(b.dataset.t); }
   else if (a === 'show') { voiceStop(); S.rev.shown = true; render(); }
-  else if (a === 'say') { const c = t.cards.find(x => x.id === S.rev.id); if (c) speak(S.rev.shown ? c.q + '. ' + c.a : c.q, tlang(t)); }
+  else if (a === 'say') { const c = t.cards.find(x => x.id === S.rev.id); if (c) { const d = cx(t, c); speak(S.rev.shown ? d.q + '. ' + d.a : d.q, dispLang(t)); } }
   else if (a === 'grade') { const c = t.cards.find(x => x.id === S.rev.id); if (c) { Object.assign(c, sched(c, +b.dataset.g, Date.now(), t)); save(t); } S.rev = {id:null, shown:false}; render(); }
   else if (a === 'early') { S.early = true; render(); }
   else if (a === 'gen') { save(t).then(() => genCards(t)); }
   else if (a === 'src') { S.tab = 'quelle'; S.hl = b.dataset.s; render(); const el = document.getElementById('src-' + b.dataset.s); if (el) el.scrollIntoView({block:'center'}); }
   else if (a === 'qgen') genQuiz(t);
-  else if (a === 'trans') translateTopic(t);
   else if (a === 'qstart') { S.qz = {tid:t.id, items:shuffle(t.quiz).slice(0,10).map(q => q.id), i:0, pick:null, score:0}; render(); }
   else if (a === 'qpick') { const z = S.qz, q = t.quiz.find(x => x.id === z.items[z.i]); z.pick = +b.dataset.i; if (z.pick === q.correct) z.score++; render(); }
   else if (a === 'qnext') { S.qz.i++; S.qz.pick = null; render(); scrollTo(0,0); }
@@ -547,7 +566,7 @@ document.addEventListener('click', e => {
   else if (a === 'pgen') genPod(t);
   else if (a === 'pplay') podPlay(t);
   else if (a === 'sgen') genSheet(t);
-  else if (a === 'scopy') { const txt = t.sheet.map(g => g.title + '\n' + g.items.map(i => '- ' + (i.term ? i.term + ': ' : '') + i.fact + (i.note ? ' (' + i.note + ')' : '')).join('\n')).join('\n\n');
+  else if (a === 'scopy') { const txt = sx(t).map(g => g.title + '\n' + g.items.map(i => '- ' + (i.term ? i.term + ': ' : '') + i.fact + (i.note ? ' (' + i.note + ')' : '')).join('\n')).join('\n\n');
     navigator.clipboard.writeText(txt).then(() => flash('Spickzettel kopiert.'), () => flash('Kopieren nicht möglich.')); }
   else if (a === 'cflt') { S.cflt = b.dataset.k; render(); }
   else if (a === 'cmore') { S.climit = (S.climit || 200) + 300; render(); }
@@ -642,7 +661,7 @@ async function boot() {
   try { localStorage.setItem('lk-me', JSON.stringify(S.me)); const ml = localStorage.getItem('lk-lang-' + S.me.id); if (ml && ml !== LANG) { LANG = ml; localStorage.setItem('lk-lang', ml); applyStatic(); } } catch (e) {}
   S.view = 'home'; render();
   try { S.users = await api('/api/users'); } catch (e) {}
-  await loadTopics(); try { S.imports = await api('/api/imports'); } catch (e) {} render();
+  await loadTopics(); try { S.imports = await api('/api/imports'); } catch (e) {} render(); trAll();
 }
 applyStatic();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

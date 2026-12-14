@@ -29,6 +29,7 @@ window.LL_ES = {
   'Podcast-Skript wird geschrieben …': 'Escribiendo el guion del pódcast …',
   'Spickzettel wird erstellt …': 'Creando la chuleta …',
   'Thema wird übersetzt …': 'Traduciendo el tema …',
+  'Inhalt wird übersetzt …': 'Traduciendo el contenido …',
 
   // Periodensystem
   'Nichtmetall': 'No metal', 'Edelgas': 'Gas noble', 'Halogen': 'Halógeno', 'Alkalimetall': 'Metal alcalino',
